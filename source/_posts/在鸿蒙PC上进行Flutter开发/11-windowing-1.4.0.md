@@ -10,8 +10,6 @@ permalink: /2026/12/03/ohos-pc-flutter-11/
 
 ## 前言
 
-欢迎加入[开源鸿蒙跨平台社区](https://openharmonycrossplatform.csdn.net)。
-
 这是《在鸿蒙PC上进行Flutter开发》系列的第 11 篇。
 
 前 10 篇解决的是“能不能跑”：设备发现、HAP 构建、AOT、Impeller、宿主工具包、热重载与 JIT。

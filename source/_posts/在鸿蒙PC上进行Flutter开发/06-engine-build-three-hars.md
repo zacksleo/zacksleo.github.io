@@ -10,8 +10,6 @@ permalink: /2026/11/18/ohos-pc-flutter-06/
 
 ## 前言
 
-欢迎加入[开源鸿蒙跨平台社区](https://openharmonycrossplatform.csdn.net)。
-
 前五篇解决的是“应用侧”问题：环境、设备、HAP、AOT、Impeller。但只要引擎 C++ 有改动
 （比如 Impeller 的 surface 修复），就必须进入“引擎侧”：**在鸿蒙 PC 上从源码构建三档 HAR**。
 

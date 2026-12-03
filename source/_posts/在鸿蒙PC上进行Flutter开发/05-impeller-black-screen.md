@@ -10,8 +10,6 @@ permalink: /2026/11/18/ohos-pc-flutter-05/
 
 ## 前言
 
-欢迎加入[开源鸿蒙跨平台社区](https://openharmonycrossplatform.csdn.net)。
-
 Flutter 3.50 在桌面端默认使用 Impeller（Vulkan）渲染。对鸿蒙 PC 来说，这本来是个好消息：
 Vulkan 路径更现代，理论上性能更好。但实际跑起来却是——**应用启动了，窗口也有，但画面全黑**。
 

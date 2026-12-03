@@ -10,8 +10,6 @@ permalink: /2026/11/18/ohos-pc-flutter-03/
 
 ## 前言
 
-欢迎加入[开源鸿蒙跨平台社区](https://openharmonycrossplatform.csdn.net)。
-
 前两篇解决了“工具链能跑”和“本机能被识别”的问题。这一篇进入应用开发者的主路径：
 **把 Flutter 工程打成 HAP、签名、安装到本机、热重载、截图、看日志**。
 

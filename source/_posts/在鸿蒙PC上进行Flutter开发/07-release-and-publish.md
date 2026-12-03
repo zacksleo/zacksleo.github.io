@@ -10,8 +10,6 @@ permalink: /2026/11/18/ohos-pc-flutter-07/
 
 ## 前言
 
-欢迎加入[开源鸿蒙跨平台社区](https://openharmonycrossplatform.csdn.net)。
-
 代码写完、真机验证通过，最后一步是 **发版**：打 tag、写 Release Notes、上传工件、创建 PR。
 
 这一步看起来只是“点几下”，但在 AtomGit 上发布带 `+` 的 Flutter 版本号时，有几个非常

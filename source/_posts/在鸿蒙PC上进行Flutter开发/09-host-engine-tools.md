@@ -10,8 +10,6 @@ permalink: /2026/11/18/ohos-pc-flutter-09/
 
 ## 前言
 
-欢迎加入[开源鸿蒙跨平台社区](https://openharmonycrossplatform.csdn.net)。
-
 这是《在鸿蒙PC上进行Flutter开发》系列的第 09 篇。
 
 前八篇结束时，`3.50.0+ohos-1.3.0` 还留着三条“已知限制”：`flutter test` 不可用、图标

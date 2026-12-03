@@ -10,8 +10,6 @@ permalink: /2026/11/18/ohos-pc-flutter-04/
 
 ## 前言
 
-欢迎加入[开源鸿蒙跨平台社区](https://openharmonycrossplatform.csdn.net)。
-
 debug 模式跑通之后，下一步通常是：
 
 ```bash

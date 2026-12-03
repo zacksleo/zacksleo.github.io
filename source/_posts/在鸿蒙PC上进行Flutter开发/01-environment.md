@@ -10,8 +10,6 @@ permalink: /2026/11/18/ohos-pc-flutter-01/
 
 ## 前言
 
-欢迎加入[开源鸿蒙跨平台社区](https://openharmonycrossplatform.csdn.net)。
-
 2026 年的 HarmonyOS PC 已经不再只是“能装鸿蒙应用的电脑”，它本身就是一台可以承载完整
 Flutter 开发链路的 **桌面设备**。但和 Windows / macOS 不同，鸿蒙 PC 上没有现成的
 glibc 运行环境，官方 Dart SDK 也没有 musl aarch64 版本，很多“在 mac 上一条命令搞定”的

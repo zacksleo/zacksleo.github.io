@@ -10,8 +10,6 @@ permalink: /2026/11/18/ohos-pc-flutter-02/
 
 ## 前言
 
-欢迎加入[开源鸿蒙跨平台社区](https://openharmonycrossplatform.csdn.net)。
-
 上一篇我们把工具链装好了，但真正开始跑的时候，很多人会卡在第一个反直觉的地方：
 
 ```bash

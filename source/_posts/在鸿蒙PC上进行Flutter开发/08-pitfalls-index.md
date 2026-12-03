@@ -10,8 +10,6 @@ permalink: /2026/11/18/ohos-pc-flutter-08/
 
 ## 前言
 
-欢迎加入[开源鸿蒙跨平台社区](https://openharmonycrossplatform.csdn.net)。
-
 这是《在鸿蒙PC上进行Flutter开发》系列的第 08 篇，也是总索引。
 
 前七篇按“环境 → 设备 → HAP → AOT → Impeller → 引擎 → 发版”的顺序展开，每一篇末尾都
