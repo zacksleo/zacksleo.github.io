@@ -4,73 +4,54 @@ date: 2026-12-03 09:55:00
 tags: [企业微信, MCP, 工作流, AI 机器人, 自动化]
 categories: [企业微信, MCP, AI 工程化]
 permalink: /2026/12/03/wecom-mcp-workflow/
+description: 从真实故障复盘出发，完整记录企业微信 MCP 插件的协议握手、重复鉴权头、公网端口、outputSchema 与工作流编排。
 ---
 
 ## 前言
 
-欢迎访问[少湖说博客](https://blog.shaohushuo.com/)，这里会持续记录 AI、企业协作平台和工程化实践。
+这次要做的功能很简单：成员在企业微信机器人里问“本月还剩多少额度”，机器人调用 MCP 工具 `get_personal_usage`，回复总额度、已用额度、剩余额度和 Token 使用量。
 
-企业微信的智能机器人已经不只是“回答问题”的聊天窗口。通过 **MCP（Model Context Protocol）**，机器人可以调用企业内部系统，完成额度查询、订单检索、审批状态查询、知识库检索等真实业务操作；通过 **工作流**，还可以把这些能力组织成稳定的多步骤流程。
+真正耗时间的不是查询接口，而是企业微信侧的配置和排障。联调过程中先后遇到了“插件工具获取失败”“调用成功但结果为空”，还查过重复 Authorization、公网端口不通等问题。
 
-很多团队第一次配置时会遇到同一个问题：明明在 Postman 或服务器上用 `curl` 能访问 MCP 地址，企业微信却提示“插件工具获取失败”。根因通常不在模型，而在 MCP 端点、鉴权方式、JSON-RPC 响应或者输出 Schema 不符合客户端预期。
-
-本文以“企业额度查询机器人”为例，完整讲解从 MCP 服务验收到企业微信插件配置，再到工作流编排、身份校验、部署和安全加固的全过程。
+基础概念以[企业微信 MCP 文档](https://developer.work.weixin.qq.com/document/path/101763)和 [MCP 规范](https://modelcontextprotocol.io/specification/2025-06-18)为准。本文按实际排查顺序，记录能复现问题的请求、日志和修复方式。
 
 ![企业微信机器人、MCP 服务与业务系统架构图](/images/2026/12/wecom-mcp-workflow.svg)
 
-> 上图展示了成员、企业微信智能机器人、MCP 插件、工作流、MCP 服务和业务系统之间的关系。直接调用适合简单问答，工作流适合权限判断和多步骤业务。
+上图是最终跑通的链路：成员发消息，机器人识别意图，个人查询直接调用插件，部门和公司查询进入工作流；插件再把请求转发到 MCP 服务。
 
 ---
 
-## 一、先理解企业微信机器人中的三层关系
+## 一、先把目标链路定下来
 
-配置前必须先区分三个概念：**智能机器人**、**插件**和**工作流**。它们不是同一个层次的东西，混在一起排查会让问题变得非常难定位。
-
-### 1.1 智能机器人是入口
-
-智能机器人负责接收成员的自然语言消息，理解用户意图，决定是直接回答，还是调用某个插件或工作流。
-
-例如用户问：
+最终调用关系如下：
 
 ```text
-帮我查一下这个月还剩多少额度？
+企业微信成员
+  → 智能机器人
+  → 个人查询：直接调用插件
+  → 部门查询：进入工作流判断权限
+  → MCP 插件
+  → POST /mcp
+  → 额度查询服务
 ```
 
-机器人需要知道当前用户是谁、应该调用哪个工具、参数如何传递，以及结果应该怎样组织成自然语言。
+这次没有把所有查询都塞给机器人直接判断。个人额度查询比较简单，直接调用插件就够了；部门和企业额度涉及角色判断，放进工作流后更容易固定分支和输出。
 
-### 1.2 插件是能力连接器
+| 使用方式 | 这次承担的职责 | 为什么不混用 |
+|---|---|---|
+| 机器人直接调用插件 | 查询当前用户额度 | 参数少，工具固定，调试成本低 |
+| 工作流调用插件 | 部门管理员、企业管理员查询 | 权限和部门范围必须由服务端决定 |
+| MCP 插件 | 向企业微信提供工具列表 | 工具定义和实际返回必须一致 |
 
-企业微信智能机器人插件支持 **API** 和 **MCP** 两种类型。MCP 插件与普通 API 插件最大的区别是：MCP 插件可以由企业微信自动拉取工具列表，不需要逐个手工填写工具路径、输入参数和输出参数。
-
-官方文档对这一点写得很清楚：[智能机器人如何使用插件](https://open.work.weixin.qq.com/help2/pc/cat?doc_id=21652)。
-
-### 1.3 工作流是编排层
-
-工作流把开始节点、条件分支、循环、Python 节点和插件节点串联起来。它适合处理“先判断身份，再选择查询工具，最后格式化输出”的复杂流程。
-
-可以直接使用插件，也可以在工作流中使用插件：
-
-| 使用方式 | 适用场景 | 优点 | 风险 |
-|---|---|---|---|
-| 机器人直接调用插件 | 单工具查询、低复杂度问答 | 配置快，模型自动决策 | 流程不可见，复杂权限容易失控 |
-| 工作流调用插件 | 多分支、多步骤、需要固定规则 | 可审计，可复用，流程清晰 | 前期设计成本更高 |
-| API 插件 | 单个 REST API | 控制精细 | 每个工具都要手工录入参数 |
-| MCP 插件 | 已有 MCP Server 或工具较多 | 自动拉取工具列表 | 需严格符合 MCP 协议 |
-
-> 建议：**个人查询可以直连插件，部门管理员和企业管理员查询一定要放进工作流**。管理员权限的判断必须由服务端完成，不能只靠提示词约束。
+插件负责“有哪些工具可以调用”，工作流负责“谁能调用、传什么参数、结果怎么展示”。这两件事分开后，排查问题时不会把权限错误误认为 MCP 协议错误。
 
 ---
 
-## 二、准备工作与安全边界
+## 二、用三个请求确认服务端可用
 
-先准备四个对象：
+企业微信后台报错时，先在一台公网机器上执行 `curl`。不要一上来改机器人提示词，也不要只看 HTTP 200。确认 `initialize`、`tools/list`、`tools/call` 都能返回预期 JSON，后面才有可比较的基线。
 
-1. 一个公网可访问的 MCP 服务地址，例如 `https://mcp.example.com/mcp`。
-2. 一个只用于企业微信集成的传输密钥，例如 `MCP_API_KEY`。
-3. 业务侧的调用者 API Key 或企业微信用户身份映射。
-4. 一台能访问 MCP 服务的调试机器。
-
-推荐的环境变量如下：
+先准备环境变量：
 
 ```bash
 export MCP_URL="https://mcp.example.com/mcp"
@@ -78,115 +59,9 @@ export MCP_API_KEY="replace-with-a-long-random-secret"
 export USER_SK="sk-replace-with-user-api-key"
 ```
 
-不要把传输密钥和用户密钥混为一谈：
+这里的 `MCP_API_KEY` 只用于企业微信插件鉴权，`USER_SK` 表示实际查询额度的人。两者不要复用。
 
-- **MCP_API_KEY** 用于证明请求来自企业微信机器人集成。
-- **用户 sk** 用于识别本次查询的真实用户。
-- **企业微信 X-WeCom-User-Id** 可以用来自动绑定企业通讯录身份。
-
-### 2.1 传输密钥的安全要求
-
-传输密钥应满足以下条件：
-
-- 长度至少 32 个字符，使用密码学安全的随机数生成。
-- 只在企业微信插件配置和 MCP 服务中使用。
-- 不写入前端、不写入文章、不提交到 Git。
-- 支持轮换，轮换时保留短暂的并行窗口。
-- 服务端比较密钥时使用常量时间比较。
-
-### 2.2 用户身份的两种方案
-
-企业微信官方文档说明，当插件 URL 配置为企业域名时，系统会自动传递 `X-WeCom-User-Id` 请求头。可以用它完成企业内部身份映射。
-
-| 身份方案 | 传递方式 | 推荐程度 | 说明 |
-|---|---|---|---|
-| 用户 API Key | 工具参数 `sk` | 兼容性好 | 用户需要提供密钥，必须防止日志泄露 |
-| 企业微信用户 ID | `X-WeCom-User-Id` | 企业内推荐 | 服务端映射到业务用户，用户无需输入 sk |
-| 两者组合 | Header + 参数 | 高安全场景 | 适合需要二次校验的系统 |
-
-如果暂时使用 `sk` 方案，建议在服务端限制：
-
-- API Key 只能是启用状态。
-- 关闭状态的 Key 一律拒绝。
-- 配置 IP 白名单时执行校验。
-- 记录失败次数，并对异常调用做限流。
-- 永远不在响应、日志和错误堆栈中返回完整 Key。
-
----
-
-## 三、MCP 服务端必须满足的协议契约
-
-企业微信的 MCP 插件配置本质上是一个 MCP 客户端。它需要完成初始化、拉取工具列表和调用工具这三个动作。
-
-最低需要支持：
-
-```text
-initialize
-tools/list
-tools/call
-```
-
-协议基础可参考 [MCP 2025-06-18 规范](https://modelcontextprotocol.io/specification/2025-06-18) 和 [Streamable HTTP 传输说明](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports)。
-
-### 3.1 端点必须是可 POST 的完整地址
-
-如果你的服务使用 Streamable HTTP，企业微信“插件 URL”通常应填写完整的 MCP 端点：
-
-```text
-https://mcp.example.com/mcp
-```
-
-不要写成只有域名的基础地址：
-
-```text
-https://mcp.example.com
-```
-
-除非你的网关明确把根路径重写到 `/mcp`。如果使用 SSE，则要填写能直接访问 SSE 端点的完整路径。
-
-### 3.2 请求体和响应体都必须是 JSON
-
-以下请求是有效的最小 `initialize` 请求：
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "method": "initialize",
-  "params": {
-    "protocolVersion": "2025-06-18",
-    "capabilities": {},
-    "clientInfo": {
-      "name": "wecom-debug",
-      "version": "1.0.0"
-    }
-  }
-}
-```
-
-常见错误是使用 Postman 或 curl 发送 `POST` 请求却不带请求体，此时服务返回 `Parse error` 是正常的。解析错误不等于地址配置成功，只有完整握手成功才算通过。
-
-### 3.3 工具定义要包含稳定的名称和 Schema
-
-每个工具至少要有：
-
-- 稳定的英文工具名，例如 `get_personal_usage`。
-- 清晰的中文或英文描述。
-- `inputSchema`，说明参数类型、是否必填。
-- `outputSchema`，说明返回结构。
-- 稳定的 `structuredContent` 返回。
-
-工具名称不要频繁变化，否则机器人和工作流中的绑定关系可能失效。
-
----
-
-## 四、第一步：用 curl 验证 MCP 初始化
-
-在进入企业微信后台之前，先在服务器或公网机器上完成验收。这样可以快速区分协议问题和后台配置问题。
-
-### 4.1 发送 initialize 请求
-
-执行下面命令：
+### 2.1 initialize
 
 ```bash
 curl -i -sS "$MCP_URL" \
@@ -205,7 +80,7 @@ curl -i -sS "$MCP_URL" \
   }'
 ```
 
-期望看到 HTTP 200，以及类似下面的结果：
+正常响应应包含协议版本和服务信息：
 
 ```json
 {
@@ -224,9 +99,9 @@ curl -i -sS "$MCP_URL" \
 }
 ```
 
-> 注意：`initialize` 成功只能证明端点能响应，不代表工具能被企业微信完整拉取。下一步必须继续验证 `tools/list`。
+`initialize` 成功只能说明端点能响应。如果请求地址配错，前端静态页面也可能返回 200，但响应类型会是 `text/html`。
 
-### 4.2 发送 tools/list 请求
+### 2.2 tools/list
 
 ```bash
 curl -sS "$MCP_URL" \
@@ -241,7 +116,7 @@ curl -sS "$MCP_URL" \
   }'
 ```
 
-一个可用的工具列表响应应包含工具名、描述、输入 Schema 和输出 Schema：
+这次使用的工具定义如下。返回字段必须和 `structuredContent` 保持一致，不要只写一个顶层对象。
 
 ```json
 {
@@ -256,18 +131,34 @@ curl -sS "$MCP_URL" \
           "type": "object",
           "properties": {
             "sk": {"type": "string"},
-            "period": {"type": "string", "enum": ["today", "7d", "30d", "current_month"]}
+            "period": {
+              "type": "string",
+              "enum": ["today", "7d", "30d", "current_month"]
+            }
           },
-          "required": ["sk"]
+          "required": ["sk"],
+          "additionalProperties": false
         },
         "outputSchema": {
           "type": "object",
           "properties": {
-            "total_quota": {"type": "number"},
-            "used_quota": {"type": "number"},
-            "remaining_quota": {"type": "number"},
-            "total_tokens": {"type": "integer"}
-          }
+            "period": {"type": "string"},
+            "period_start": {"type": "integer"},
+            "period_end": {"type": "integer"},
+            "total_quota": {"type": "integer"},
+            "remaining_quota": {"type": "integer"},
+            "used_quota": {"type": "integer"},
+            "prompt_tokens": {"type": "integer"},
+            "completion_tokens": {"type": "integer"},
+            "total_tokens": {"type": "integer"},
+            "unlimited_quota": {"type": "boolean"}
+          },
+          "required": [
+            "period", "period_start", "period_end", "total_quota",
+            "remaining_quota", "used_quota", "prompt_tokens",
+            "completion_tokens", "total_tokens", "unlimited_quota"
+          ],
+          "additionalProperties": false
         }
       }
     ]
@@ -275,278 +166,212 @@ curl -sS "$MCP_URL" \
 }
 ```
 
-### 4.3 检查响应头
+`outputSchema` 不是装饰字段。企业微信用它建立输出参数映射；缺少它时，请求可能成功，但机器人侧拿不到业务字段。
 
-服务器日志中至少应确认：
+### 2.3 tools/call
 
-```text
-HTTP/1.1 200 OK
-Content-Type: application/json
-Cache-Control: no-store
-```
+工具列表正常后，再用真实参数执行一次查询：
 
-如果返回 `text/html`、登录页或网关错误页，企业微信就会把结果当成无效工具列表。
-
-> 建议把 `tools/list` 输出复制到本地 JSON 校验器，确认字段完整。协议本身可参考 [JSON-RPC 2.0 规范](https://www.jsonrpc.org/specification)。
-
----
-
-## 五、第二步：在企业微信中添加 MCP 插件
-
-根据企业微信官方操作说明，插件入口位于“智能机器人应用 - 插件 tab”，MCP 插件会自动拉取工具列表。不同版本的菜单名称可能略有变化，但核心字段一致。
-
-### 5.1 填写插件基础信息
-
-| 配置项 | 示例值 | 注意事项 |
-|---|---|---|
-| 插件名称 | 企业额度查询 | 便于管理员识别 |
-| 插件描述 | 查询个人、部门和企业额度使用情况 | 帮助模型理解用途 |
-| 插件 URL | `https://mcp.example.com/mcp` | 必须公网可访问 |
-| 传输协议 | Streamable HTTP | 与 MCP 服务端保持一致 |
-| 授权方式 | API Key / Service Token | 选择企业微信支持的鉴权方式 |
-| 鉴权位置 | Header | 推荐使用请求头 |
-| 参数名 | `Authorization` | 与服务端约定一致 |
-| 参数值 | `Bearer <MCP_API_KEY>` | 不要把真实值写进文章或代码仓库 |
-| 可使用成员 | 试点团队或全部成员 | 先用小范围灰度 |
-
-如果服务端要求额外请求头，可以在“请求头”区域添加。不要手动覆盖 `Host`、`Content-Type` 等由 HTTP 客户端管理的头。
-
-### 5.2 保存并拉取工具
-
-MCP 插件不需要逐个手工添加工具。点击保存后，企业微信会请求工具列表并展示可用的工具。
-
-成功状态应满足：
-
-1. 能看到工具名称。
-2. 能看到工具描述。
-3. 能看到输入参数和必填标记。
-4. 保存后可以被智能机器人选中。
-5. 调用时服务端能收到 `tools/call`。
-
-如果页面提示“插件工具获取失败，请检查插件配置”，先不要修改机器人提示词，直接回到 `curl` 和服务器日志排查。
-
----
-
-## 六、第三步：把插件绑定到智能机器人
-
-创建或编辑智能机器人，在“API/MCP 插件”模块添加刚创建的插件，并选择需要的工具。
-
-### 6.1 最小机器人配置
-
-建议先绑定一个只读工具，例如：
-
-```text
-get_personal_usage
-```
-
-机器人描述可以写：
-
-```text
-当用户查询个人额度时，必须向用户索取 sk 参数，调用 get_personal_usage，并只展示展示值，不构造不存在的额度。
-```
-
-### 6.2 工具参数映射
-
-以个人额度查询为例，工作流或机器人需要传递：
-
-| 工具参数 | 来源 | 示例 | 安全要求 |
-|---|---|---|---|
-| `sk` | 用户输入或身份映射 | `sk-xxxx` | 只用于当前请求，不写日志 |
-| `period` | 用户选择或默认值 | `current_month` | 限制枚举值 |
-| `department_id` | 不由部门管理员传入 | 自动解析 | 服务端根据身份绑定部门 |
-| `企业微信用户 ID` | `X-WeCom-User-Id` | `E001827` | 服务端映射业务账号 |
-
-部门管理员不需要传 `department_id`。服务端应根据调用者 `sk` 查找其管理的部门，再从该部门读取本周期额度和成员列表。这是**最小权限原则**的直接体现。
-
-### 6.3 返回值只展示用户能理解的信息
-
-额度接口应返回：
-
-- 本周期总额度。
-- 已用额度。
-- 剩余额度。
-- 部门预留额度。
-- Token 数量。
-- 展示单位、显示类型和汇率换算信息。
-
-不要返回内部 raw 额度、数据库主键映射、完整 API Key 或其他用户信息。展示值和内部计费单位的换算应统一在服务端完成。
-
----
-
-## 七、第四步：在工作流中编排 MCP
-
-打开智能机器人工作流编辑器，先把主链路搭出来：
-
-```text
-开始
-  ↓
-意图识别
-  ↓
-身份与权限判断
-  ↓
-条件分支
-  ├─ 个人查询 → get_personal_usage
-  ├─ 部门管理员 → list_department_member_usage
-  └─ 企业管理员 → get_company_department_usage
-  ↓
-结果格式化
-  ↓
-结束
-```
-
-### 7.1 节点职责
-
-| 节点 | 职责 | 不允许做的事 |
-|---|---|---|
-| 开始 | 接收用户输入和企业微信身份 | 直接信任用户填写的角色 |
-| 意图识别 | 区分个人、部门、企业查询 | 根据昵称推断管理员 |
-| 条件分支 | 根据服务端返回角色分流 | 把角色判断放在前端 |
-| 插件 | 调用 MCP 工具 | 暴露内部密钥或 raw 字段 |
-| Python/格式化 | 组织自然语言或卡片 | 重新计算服务端额度 |
-| 结束 | 返回最终结果 | 返回错误堆栈 |
-
-### 7.2 一个可复用的工作流设计
-
-下面是一个伪配置示例，用于表达节点关系，不代表企业微信可以直接导入的官方格式：
-
-```yaml
-workflow:
-  name: enterprise-quota-assistant
-  start:
-    inputs:
-      - user_message
-      - wecom_user_id
-  steps:
-    - id: classify
-      type: intent
-      labels: [personal_usage, department_usage, company_usage]
-    - id: authorize
-      type: python
-      description: 调用内部身份服务，解析角色和部门
-    - id: route
-      type: condition
-      cases:
-        - role: employee
-          tool: get_personal_usage
-        - role: department_admin
-          tool: list_department_member_usage
-        - role: root
-          tool: get_company_department_usage
-  output:
-    format: markdown
-    hide_fields:
-      - raw_quota
-      - api_key
-```
-
-### 7.3 工作流中的插件节点配置
-
-在“添加指定操作”中选择“插件”，再选择 API/MCP 插件和具体工具。把上游输出映射到工具输入时，建议使用固定字段名：
-
-- `sk`
-- `period`
-- `department_id`（仅企业管理员需要）
-- `wecom_user_id`
-
-不要把整段聊天文本直接塞进工具参数。结构化参数能显著降低模型误调用率。
-
-> 工作流的价值不是让模型“更聪明”，而是把权限、分支和输出格式变成可审计的工程约束。
-
----
-
-## 八、工作流设计：部门额度查询
-
-以部门管理员为例，用户输入可能是：
-
-```text
-查询本部门所有成员这个月的额度使用情况
-```
-
-工作流应按以下顺序执行：
-
-1. 通过 `sk` 或企业微信用户 ID 识别调用者。
-2. 查询调用者的组织角色。
-3. 确认调用者是部门管理员。
-4. 根据调用者绑定关系查找部门，不允许用户自行指定其他部门。
-5. 查询部门本周期总额度、已用额度和剩余额度。
-6. 查询部门成员列表和个人用量。
-7. 只返回允许展示的字段。
-8. 将结果整理为表格或摘要。
-
-### 8.1 部门结果结构
-
-推荐的部门汇总结构如下：
-
-```json
-{
-  "period": "current_month",
-  "period_start": 1796054400,
-  "period_end": 1798646400,
-  "department": {
-    "id": 12,
-    "code": "RD",
-    "name": "研发部",
-    "status": "active"
-  },
-  "department_quota": {
-    "total_quota": 200,
-    "used_quota": 50,
-    "remaining_quota": 135,
-    "reserved_quota": 15,
-    "quota_unit": "⭐"
-  },
-  "members": [
-    {
-      "user_id": 1001,
-      "username": "RD-zhangsan",
-      "display_name": "张三",
-      "total_quota": 100,
-      "used_quota": 30,
-      "remaining_quota": 60,
-      "total_tokens": 1500
+```bash
+curl -sS "$MCP_URL" \
+  -X POST \
+  -H "Authorization: Bearer $MCP_API_KEY" \
+  -H "Content-Type: application/json" \
+  --data '{
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "tools/call",
+    "params": {
+      "name": "get_personal_usage",
+      "arguments": {
+        "sk": "sk-user-key",
+        "period": "current_month"
+      }
     }
-  ]
-}
+  }'
 ```
 
-### 8.2 输出格式化建议
-
-机器人回复不要直接打印整段 JSON，建议整理成：
-
-```text
-研发部 · 本月额度
-总额度：200 ⭐
-已使用：50 ⭐
-剩余：135 ⭐
-预留：15 ⭐
-
-成员使用情况：
-1. 张三：总额度 100，已用 30，剩余 60，Tokens 1,500
-2. 李四：总额度 60，已用 20，剩余 35，Tokens 900
-```
-
-格式化在机器人或工作流层完成，但计算必须以 MCP 服务端返回值为准。
-
----
-
-## 九、用户身份与 sk 参数的正确姿势
-
-`sk` 是用户身份凭证，不是企业微信插件的传输密钥。两者必须分开处理。
-
-### 9.1 错误做法
+返回结果同时包含文本内容和结构化字段：
 
 ```json
 {
-  "Authorization": "Bearer sk-user-key",
-  "mcp_key": "sk-user-key",
-  "user": "张三",
-  "role": "root"
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"period\":\"current_month\",\"total_quota\":1250,\"remaining_quota\":1200,\"used_quota\":50,\"total_tokens\":150}"
+      }
+    ],
+    "structuredContent": {
+      "period": "current_month",
+      "period_start": 1796054400,
+      "period_end": 1798646400,
+      "total_quota": 1250,
+      "remaining_quota": 1200,
+      "used_quota": 50,
+      "prompt_tokens": 100,
+      "completion_tokens": 50,
+      "total_tokens": 150,
+      "unlimited_quota": false
+    }
+  }
 }
 ```
 
-问题在于：客户端可以伪造角色，用户密钥也可能被转发到错误系统。
+调试时重点看 `structuredContent`。如果这里有完整数据，而企业微信仍显示为空，问题通常在 `outputSchema` 或客户端缓存的工具元数据，不在额度查询 SQL。
 
-### 9.2 推荐做法
+**工具调用成功，不代表企业微信能展示结果。**
+
+> 这次“调用成功但结果为空”的直接原因就是缺少 `outputSchema`，不是额度为 0。
+
+---
+
+## 三、在企业微信中添加 MCP 插件
+
+这次创建的插件名是“大模型网关”，描述写的是“查询账号额度信息”。测试环境直接填了带端口号的 MCP 端点：
+
+![企业微信中新建 MCP 插件](/images/2026/12/mcp-create-safe.png)
+
+插件页里比较关键的是 URL、鉴权位置和传输协议。截图中的地址已经打码，格式是 `http://<host>:3000/mcp`，正式环境应换成 HTTPS 域名。
+
+| 配置项 | 这次填写的内容 | 说明 |
+|---|---|---|
+| 插件名称 | 大模型网关 | 机器人里会按这个名称显示 |
+| 插件描述 | 查询账号额度信息 | 帮助模型判断插件用途 |
+| 插件 URL | `http://<host>:3000/mcp` | 测试环境；正式环境使用 HTTPS |
+| 请求头 | 留空 | 这次没有额外自定义 Header |
+| 授权方式 | Service token / API key | 使用企业微信提供的鉴权方式 |
+| 位置 | Header | 不使用 Query 传递密钥 |
+| Parameter name | `Authorization` | 服务端读取该请求头 |
+| Service token/API key | `Bearer <MCP_API_KEY>` | 截图中已打码 |
+| 传输协议 | Streamable HTTP | 与服务端实现保持一致 |
+| 可使用范围 | 试点成员和部门 | 不直接开放给全员 |
+
+截图里还有一条提示：“不属于企业域名 URL，请求头中将不返回提问者 userId”。这次测试使用的是带端口号的地址，所以没有依赖企业微信自动传递的 `userId`，而是在工具参数里传入 `sk`。如果生产环境要使用 `X-WeCom-User-Id`，插件 URL 应配置为企业域名。
+
+保存后，工具列表成功拉取，三个工具都出现在插件详情里：
+
+![MCP 插件成功拉取三个工具](/images/2026/12/mac-detail.png)
+
+| 工具 | 输入参数 | 用途 |
+|---|---|---|
+| `get_personal_usage` | `sk`、`period` | 查询个人额度 |
+| `list_department_member_usage` | `sk`、`period` | 查询部门成员额度 |
+| `get_company_department_usage` | `sk`、`period` | 查询各部门汇总 |
+
+这三个工具都没有让调用者直接传 `department_id`。部门范围由服务端根据 `sk` 对应的用户身份反查，避免部门管理员自己指定其他部门。
+
+工具列表能拉出来，只说明企业微信拿到了工具元数据。字段能不能显示，还要看 `outputSchema` 和 `structuredContent` 是否一致，具体排查见第十一节。
+
+### 3.1 传输密钥和用户 sk 分开
+
+`Authorization` 里放企业微信插件的传输密钥，工具参数里的 `sk` 表示当前查询用户。
+
+服务端先校验传输密钥，再校验 `sk` 对应的用户状态和角色。**同一个 `Authorization` 只保留一处配置。** 密钥管理、Bearer Token 和 OAuth 的通用规范不再展开，可以参考文末的 [OWASP Secrets Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html) 与 [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750)。
+
+---
+
+## 四、把插件绑定到机器人
+
+插件创建完成后，在“编辑智能机器人”页的“API/MCP 插件”区域添加具体工具。这次把三个工具都加了进去，同时挂上了三个额度查询工作流：
+
+![编辑智能机器人并绑定插件和工作流](/images/2026/12/robot-create-safe.png)
+
+机器人页里的配置如下：
+
+- 知识：添加了“智能体知识库”。
+- 回复设置：截图里两项都未勾选，本次没有限制为仅根据知识回答，也没有开启联网搜索。
+- API/MCP 插件：`get_personal_usage`、`get_company_department_usage`、`list_department_member_usage`。
+- 工作流：`/token额度查询`、`/部门token额度查询`、`/各部门token额度查询`。
+- 可管理成员：测试阶段只开放给指定成员。
+
+保存后，机器人详情页可以看到插件和工作流都已经挂上：
+
+![机器人详情页中的插件和工作流](/images/2026/12/robot-detail.png)
+
+调试时不要一上来就让机器人自由选择全部工具。先用固定测试账号问“本月还剩多少额度”，确认：
+
+1. 机器人会调用 `get_personal_usage`。
+2. 服务端收到 `tools/call`。
+3. 回复中的额度与 `structuredContent` 一致。
+4. 切换工作流后仍能返回同一条查询结果。
+
+个人查询跑通后，再分别测试部门管理员和企业管理员账号。
+
+---
+
+## 五、实际工作流：/token额度查询
+
+个人额度工作流的结构很简单：开始 → 调用 MCP 工具 → 大模型整理结果 → 结束。
+
+![token 额度查询工作流画布](/images/2026/12/workflow-create-1.png)
+
+开始节点接收三个参数：
+
+| 参数 | 来源 | 用途 |
+|---|---|---|
+| `query` | 工作流传入的文本消息 | 保留用户原始问题 |
+| `userid` | 企业微信侧用户身份 | 后续映射内部账号 |
+| `sk` | 用户输入 | 调用额度查询工具 |
+
+这个工作流没有直接使用 `userid` 作为 `sk`。截图中的 `sk` 是自定义参数，类型为 String，并设为必填。
+
+MCP 插件节点选择 `get_personal_usage`，参数映射如下：
+
+![MCP 插件节点的参数映射](/images/2026/12/workflow-create-2.png)
+
+- `period` 固定为 `current_month`。
+- `sk` 引用开始节点的 `{{开始.sk}}`。
+- 输出名称为 `response`，类型为 Object。
+
+接着由“大模型问答”节点读取插件输出。截图里的模型是「DeepSeek · 快速回答」，Temperature 为 `0.5`。
+
+![大模型问答节点的提示词配置](/images/2026/12/workflow-create-3.png)
+
+实际使用的系统提示词是：
+
+```text
+返回用户额度使用情况，以markdown列表输出，输出结果精简
+```
+
+用户提示词是：
+
+```text
+根据new-api MCP返回结果 {{大模型网关-get_personal_usage.response}}，解析出用户使用额度情况，注意单位转换
+```
+
+最后把大模型输出接到结束节点。工作流跑通后，机器人只需要负责接收问题和展示结果，额度查询以及参数映射都放在工作流里完成。
+
+### 5.1 部门和公司查询怎么扩展
+
+机器人页里还挂了两条工作流：
+
+- `/部门token额度查询`
+- `/各部门token额度查询`
+
+这两条工作流可以先复用个人查询的结构，只替换插件节点和权限判断。部门管理员仍需传 `sk`，部门范围由服务端根据身份反查；企业管理员查询公司汇总时，再进入 `get_company_department_usage`。
+
+### 5.2 输出格式保持简单
+
+大模型节点只负责排版，不重新计算额度。额度、Token 数量和单位换算都以 MCP 返回值为准。输出示例保持精简：
+
+```text
+本月额度使用情况
+- 总额度：1,250
+- 已使用：50
+- 剩余：1,200
+- 输入 Token：100
+- 输出 Token：50
+- 总 Token：150
+```
+
+---
+
+## 六、身份参数在请求里怎么放
+
+一次个人查询请求的核心结构如下：
 
 ```json
 {
@@ -563,36 +388,39 @@ workflow:
 }
 ```
 
-服务端执行：
+`Authorization` 只放传输密钥，`arguments.sk` 只放用户身份。不要在请求体里传入 `role: root`、用户名或部门名称，这些值应由服务端根据 `sk` 或 `X-WeCom-User-Id` 解析。
+
+这次服务端实际执行了以下检查：
 
 1. 校验 `Authorization: Bearer <MCP_API_KEY>`。
 2. 校验 `sk` 对应的用户状态。
 3. 读取用户角色和组织关系。
-4. 根据角色选择允许的查询范围。
-5. 记录脱敏审计日志。
-6. 返回展示值，不返回 raw 额度。
+4. 根据角色决定可查询范围。
+5. 记录脱敏后的调用日志。
+6. 返回展示值，不返回内部 raw 额度。
 
-### 9.3 API Key 的最小权限
+### 6.1 部门管理员为什么不传 department_id
 
-建议给 MCP 使用的用户 API Key 增加明确的权限字段，例如：
+部门管理员查询本部门时，`department_id` 应从调用者绑定关系反查。工具参数可以保留该字段给企业管理员使用，但不能让部门管理员自己指定其他部门。
 
-```json
-{
-  "allow_user_quota_query": true,
-  "allow_department_usage_query": true,
-  "allow_company_usage_query": false
-}
-```
+服务端输入校验至少要覆盖：
 
-权限判断必须在服务端完成，不能只依赖工具 Schema 或机器人提示词。
+- `period` 只能是约定枚举值。
+- `sk` 必须是启用状态。
+- 部门管理员只能查询自己绑定的部门。
+- 企业管理员查看全公司数据时仍要校验角色。
+
+这些判断必须写在服务端。机器人提示词只能影响模型行为，不能代替权限校验。
+
+> 排查时先问一句：服务端到底有没有收到请求？没有请求，后面的 JSON-RPC、Schema 和提示词都不用看。
 
 ---
 
-## 十、部署到公网：反向代理与运行环境
+## 七、部署到公网
 
-企业微信需要访问公网地址。生产环境推荐 HTTPS，测试阶段可以临时使用 HTTP，但不要长期传输密钥。
+测试阶段可以用 HTTP，正式环境应使用 HTTPS。下面是这次使用的 Compose 和 Nginx 配置。
 
-### 10.1 Docker Compose 示例
+### 7.1 Docker Compose
 
 ```yaml
 services:
@@ -613,14 +441,14 @@ services:
       retries: 3
 ```
 
-`.env` 文件不要提交：
+`.env` 不提交到仓库：
 
 ```bash
 MCP_API_KEY=replace-with-random-secret
 DATABASE_URL=postgres://user:password@db:5432/app
 ```
 
-### 10.2 Nginx 反向代理示例
+### 7.2 Nginx 反向代理
 
 ```nginx
 server {
@@ -648,11 +476,7 @@ server {
 }
 ```
 
-更多反向代理配置可参考 [Nginx 官方文档](https://nginx.org/en/docs/)。
-
-### 10.3 验证公网入口
-
-在外部网络执行：
+配置完以后，从另一台公网机器执行：
 
 ```bash
 curl -i -sS https://mcp.example.com/mcp \
@@ -662,192 +486,188 @@ curl -i -sS https://mcp.example.com/mcp \
   --data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
-确认返回 JSON，而不是 HTML 登录页、CDN 拦截页或 502 页面。
+确认返回 JSON，而不是登录页、CDN 拦截页或 502。Nginx 的完整配置项见[官方文档](https://nginx.org/en/docs/)。
 
 ---
 
-## 十一、常见故障排查
+## 八、故障一：`/mcp/sse` 返回了前端页面
 
-“插件工具获取失败，请检查插件配置”是企业微信后台最常见的提示。按下面顺序排查，效率最高。
+第一次联调时，插件 URL 填成了：
 
-| 现象 | 常见原因 | 排查命令 |
-|---|---|---|
-| 工具获取失败 | URL 公网不可达 | `curl -v https://mcp.example.com/mcp` |
-| 返回 401 | Authorization 配置不一致 | 检查 Bearer 前缀和密钥 |
-| 返回 404 | 插件 URL 少了 `/mcp` | 用完整端点重新测试 |
-| Parse error | POST 请求体为空或不是 JSON | 使用 `Content-Type: application/json` |
-| 返回 HTML | 请求被登录页或网关拦截 | 检查 Nginx、WAF、CDN |
-| 工具列表为空 | 服务端未实现 `tools/list` | 查看 `tools/list` 响应 |
-| 工具能拉取但调用失败 | 输入 Schema 和实际参数不一致 | 检查 `tools/call` 日志 |
-| 偶发超时 | 后端查询慢或代理超时 | 查看 Nginx 和 MCP 服务耗时 |
-
-### 11.1 Parse error 的典型原因
-
-错误请求：
-
-```bash
-curl -X POST "$MCP_URL" \
-  -H "Authorization: Bearer $MCP_API_KEY" \
-  --body ''
+```text
+http://mcp.example.com:3000/mcp/sse
 ```
 
-正确请求必须带 JSON 请求体：
+服务端实际只注册了 `POST /mcp`。站点还有前端静态页面兜底路由，所以请求 `/mcp/sse` 时拿到了 `200 text/html`，企业微信随后提示“插件工具获取失败”。
+
+排查时不能只看状态码，还要看响应类型：
 
 ```bash
-curl -sS "$MCP_URL" \
+curl -i -sS "$MCP_URL" \
   -X POST \
   -H "Authorization: Bearer $MCP_API_KEY" \
   -H "Content-Type: application/json" \
-  --data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+  --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
 ```
 
-> 看到 `initialize` 返回协议版本，不代表企业微信已经配置成功。必须同时验证鉴权、`tools/list`、工具 Schema 和 `tools/call`。
+如果响应里出现 `Content-Type: text/html`，说明请求没有进入 MCP 处理器。把插件 URL 改回 `https://mcp.example.com/mcp` 后重新拉取工具。
 
-### 11.2 企业微信侧排查
-
-1. 检查插件 URL 是否是完整的 MCP 端点。
-2. 检查传输协议是否选择正确。
-3. 检查鉴权位置、参数名和参数值。
-4. 检查可使用成员范围。
-5. 检查浏览器开发者工具中的企业微信后台网络请求。
-6. 检查 MCP 服务端访问日志是否收到请求。
-
-### 11.3 服务端侧排查
-
-```bash
-docker logs --tail 200 mcp-server
-ss -lntp | grep 3000
-curl -i http://127.0.0.1:3000/health
-curl -i https://mcp.example.com/health
-```
-
-服务端日志至少应包含：
-
-- 请求 ID。
-- HTTP 状态码。
-- 工具名。
-- 耗时。
-- 权限失败原因。
-- 脱敏后的用户标识。
-
-不要记录：
-
-- 完整 Authorization。
-- 完整 sk。
-- 用户密码。
-- 数据库连接串。
-- 响应中的敏感业务字段。
+这个故障的关键证据是：企业微信提示工具获取失败，但服务端没有对应的 `/mcp` 请求；同时用 `/mcp/sse` 手工请求又能拿到 HTML。
 
 ---
 
-## 十二、安全加固：不要把 MCP 当成无状态表单
+## 九、故障二：Authorization 被重复发送
 
-MCP 服务一旦暴露到公网，就会成为企业系统的入口。以下控制建议结合 [OWASP Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) 和 [OWASP Secrets Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html) 落实。
+企业微信插件页面同时有“请求头”和“授权方式”两个区域。如果两处都配置 `Authorization`，最终可能发送两份相同的头：
 
-### 12.1 认证与授权
+```http
+Authorization: Bearer <MCP_API_KEY>
+Authorization: Bearer <MCP_API_KEY>
+```
 
-- 传输层使用 Bearer Token，并在服务端使用常量时间比较。
-- 用户身份与传输身份分离。
-- 权限判断在服务端执行。
-- 部门管理员只能访问自己绑定的部门。
-- 企业管理员访问全公司数据时也必须经过角色校验。
-- 对高风险管理接口增加二次确认或审批。
+也可能被客户端合并成：
 
-### 12.2 输入校验
+```http
+Authorization: Bearer Bearer <MCP_API_KEY>
+```
+
+早期服务端只读取第一个 Header，并且只接受一个 `Bearer` 前缀，于是返回了 401。修复后，服务端会遍历所有认证头，兼容重复的 Bearer 前缀，同时继续做精确密钥比较：
 
 ```go
-type UsageQuery struct {
-    SK           string `json:"sk"`
-    Period       string `json:"period"`
-    DepartmentID int    `json:"department_id,omitempty"`
-}
-
-func validatePeriod(period string) error {
-    switch period {
-    case "", "today", "7d", "30d", "current_month":
-        return nil
-    default:
-        return fmt.Errorf("unsupported period")
+func mcpAuthorizationMatches(headers []string, expectedKey string) bool {
+    for _, header := range headers {
+        for candidate := range strings.SplitSeq(header, ",") {
+            parts := strings.Fields(candidate)
+            hasBearer := false
+            for len(parts) > 0 && strings.EqualFold(parts[0], "Bearer") {
+                hasBearer = true
+                parts = parts[1:]
+            }
+            if hasBearer && len(parts) == 1 &&
+                constantTimeSecretEqual(parts[0], expectedKey) {
+                return true
+            }
+        }
     }
+    return false
 }
 ```
 
-对 `department_id` 这类参数尤其要谨慎。如果业务规则要求部门管理员只能查询自己的部门，就不应该让管理员传任意部门 ID，而应从调用者身份反查绑定关系。
+服务端日志的差异很直接：
 
-### 12.3 输出脱敏
+```text
+POST /mcp 401 Unauthorized
+POST /mcp 200 OK
+```
 
-- 不返回 raw 额度字段。
-- 不返回完整 API Key。
-- 不返回内部数据库结构。
-- 不返回堆栈信息。
-- 错误信息只说明用户可采取的动作，不暴露内部实现。
-
-> 安全不是提示词工程。任何“管理员才能查询”的规则，都必须有服务端代码和测试覆盖。
+客户端仍然只建议保留一处鉴权配置。服务端的兼容逻辑是处理历史配置和不同客户端行为，不是鼓励同时填两个地方。
 
 ---
 
-## 十三、可观测性：让每次工具调用都能追踪
+## 十、故障三：企业微信请求根本没到服务器
 
-企业微信机器人出现问题后，最难的是确认“请求到底有没有到 MCP 服务”。建议从第一天就加入请求 ID 和结构化日志。
+这类问题最容易误判。后台提示工具获取失败，但 MCP 服务日志里完全没有请求。
 
-### 13.1 日志字段设计
+当时的证据是：
+
+- 企业微信本地日志显示连续 16 次调用 `createAgentPlugin`。
+- 这些请求在浏览器层全部返回 HTTP 200。
+- 同期 MCP 服务端没有收到任何 `POST /mcp`。
+- 从另外两台公网服务器测试 `mcp.example.com:3000`，TCP 全部超时。
+- 只有办公网出口 IP 能访问该端口。
+
+说明失败发生在企业微信云端发出 HTTP 请求之前。原因不是 MCP Key、JSON-RPC 或 Authorization，而是**安全组或上游网络没有放行端口**。**链路是否打通，以服务端日志为准。**
+
+在不同网络环境检查 TCP：
+
+```bash
+for port in 22 80 443 3000; do
+  if timeout 3 bash -c "</dev/tcp/mcp.example.com/$port" 2>/dev/null; then
+    echo "port $port open"
+  else
+    echo "port $port timeout"
+  fi
+done
+```
+
+服务端也可以临时抓包：
+
+```bash
+sudo tcpdump -nn -s0 -A 'tcp port 3000'
+```
+
+只在本机执行 `curl` 成功，不能证明企业微信云端可以访问。端口放行后，服务端开始看到来自腾讯云出口 IP 的请求，链路才真正打通。
+
+```text
+POST /mcp 200  initialize
+POST /mcp 202  notifications/initialized
+POST /mcp 200  tools/list 或 tools/call
+```
+
+---
+
+## 十一、故障四：调用成功但结果为空
+
+最后一个问题最隐蔽。企业微信已经成功调用工具，但机器人回复“返回结果为空”，服务端实际上已经返回了完整数据。
+
+用 MCP SDK 复现调用，可以得到类似结果：
 
 ```json
 {
-  "level": "info",
-  "request_id": "req_01JABCDEF",
-  "tool": "list_department_member_usage",
-  "actor_user_id": 1001,
-  "department_id": 12,
-  "result": "ok",
-  "duration_ms": 38
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"period\":\"current_month\",\"total_quota\":25000000,\"remaining_quota\":25000000,\"used_quota\":0,\"total_tokens\":0}"
+    }
+  ],
+  "structuredContent": {
+    "period": "current_month",
+    "period_start": 1796054400,
+    "period_end": 1796204927,
+    "total_quota": 25000000,
+    "remaining_quota": 25000000,
+    "used_quota": 0,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "unlimited_quota": false
+  }
 }
 ```
 
-### 13.2 指标建议
+根因是工具定义只有 `inputSchema`，没有 `outputSchema`。企业微信依据工具输出定义建立字段映射；输出定义缺失时，工具虽然被调用，但业务字段没有显示出来。
 
-| 指标 | 用途 | 告警建议 |
+修复前后的差异如下：
+
+| 检查项 | 修复前 | 修复后 |
 |---|---|---|
-| `mcp_request_total` | 请求量 | 突增或归零时告警 |
-| `mcp_request_errors_total` | 错误量 | 按工具和状态码分组 |
-| `mcp_tool_duration_ms` | 工具耗时 | P95 超过阈值告警 |
-| `mcp_auth_failures_total` | 鉴权失败 | 短时间大量失败时告警 |
-| `mcp_tool_calls_total` | 工具调用分布 | 发现异常工具调用 |
+| `tools/list[0].outputSchema` | 缺失 | 包含全部返回字段 |
+| `structuredContent` | 有数据 | 有数据 |
+| 企业微信字段映射 | 空 | 可见 |
+| 机器人回复 | 调用成功但为空 | 可读取额度与 Token |
 
-### 13.3 关联企业微信请求
-
-如果服务端能收到企业微信传递的用户 ID，建议将它与业务用户 ID 建立映射，但不要直接把企业微信 ID 当作数据库主键。这样可以在员工转岗、离职或账号变更时保持审计链路完整。
+**修改 Schema 后一定要让企业微信重新拉取工具列表。** 仅重启 MCP 服务不够，通常还需要重新打开插件、刷新工具列表并保存，或者删除插件后重新添加。
 
 ---
 
-## 十四、发布前检查清单
+## 十二、发布前检查
 
-在正式开放给企业成员前，至少完成以下检查。
+正式开放给成员前，按下面的顺序检查：
 
-### 14.1 MCP 服务检查
-
-1. `initialize` 返回 200 和合法协议版本。
+1. `initialize` 返回合法 JSON-RPC 响应。
 2. `tools/list` 返回非空工具列表。
 3. 每个工具都有 `inputSchema` 和 `outputSchema`。
-4. `tools/call` 参数校验失败时返回结构化错误。
-5. 无权限时返回明确但不过度暴露的错误。
-6. 输出不包含 raw 额度字段和用户密钥。
-7. 日志记录请求 ID，但不记录敏感凭证。
+4. `outputSchema` 的字段名、类型与 `structuredContent` 一致。
+5. 修改 Schema 后已刷新企业微信插件元数据。
+6. 插件 URL 是完整端点，响应类型是 JSON。
+7. Authorization 只保留一处配置。
+8. 从外部网络确认 443 端口可达。
+9. 普通成员、部门管理员和企业管理员的权限分别验证。
+10. 服务端日志能记录请求 ID、工具名、状态码和耗时。
 
-### 14.2 企业微信后台检查
-
-- 插件 URL 是完整端点。
-- 传输协议与 MCP 服务端一致。
-- Authorization 配置正确。
-- 可使用成员范围已设置。
-- 机器人已绑定正确的工具。
-- 工作流已绑定插件节点。
-- 测试账号覆盖普通成员、部门管理员和企业管理员。
-
-### 14.3 业务验收用例
+最后用普通成员账号做一次完整验收：
 
 ```bash
-# 普通成员只能查询自己
 curl -sS "$MCP_URL" \
   -X POST \
   -H "Authorization: Bearer $MCP_API_KEY" \
@@ -863,56 +683,46 @@ curl -sS "$MCP_URL" \
   }'
 ```
 
-重点检查：
+重点核对以下几点：
 
-- 普通成员调用部门查询时被拒绝。
-- 部门管理员只能看到自己的部门。
-- 企业管理员才能看到全公司汇总。
-- 返回中的总额度、已用额度、剩余额度能够互相对账。
+- 普通成员不能查询部门数据。
+- 部门管理员只能看到自己绑定的部门。
+- 企业管理员才能查看全公司汇总。
+- 总额度、已用额度和剩余额度能够对账。
 - Token 数量与业务日志一致。
 - 错误提示不会泄露其他部门或用户信息。
 
 ---
 
-## 十五、总结
+## 十三、总结
 
-企业微信机器人接入 MCP 的关键，不是把 URL 填进后台，而是建立一条完整、可验证、可审计的调用链：
+这次联调最花时间的四个问题，分别出在路由、鉴权、网络和工具元数据上：
 
-- 先验证 MCP 协议的 `initialize` 和 `tools/list`。
-- 再配置企业微信插件的 URL、传输协议和 Authorization。
-- 然后在机器人中绑定插件，或在工作中编排权限判断和结果格式化。
-- 最后用普通成员、部门管理员、企业管理员三类账号做权限验收。
+- `/mcp/sse` 没有对应的 MCP 路由，企业微信拿到的是 HTML。
+- Authorization 重复发送，服务端早期只接受一个 Bearer。
+- 安全组没有放行端口，企业微信请求根本没到服务器。
+- 工具缺少 `outputSchema`，调用成功但字段映射为空。
 
-**最重要的三个原则**是：
+排查顺序可以固定为：先看服务端有没有收到请求，再看响应类型和状态码，然后验证 `tools/list`，最后核对 `outputSchema` 和 `structuredContent`。这样比反复修改提示词有效得多。
 
-1. **身份与密钥分离**：传输密钥识别集成，用户 sk 或企业微信身份识别真实调用者。
-2. **权限在服务端判断**：不要把管理员权限交给模型或前端临时决定。
-3. **只返回展示值**：不暴露 raw 额度、完整密钥和内部实现细节。
-
-工作流让企业微信机器人从“聊天助手”变成“业务入口”。只要协议、鉴权、权限和可观测性做好，MCP 就能稳定地承接企业内部的真实业务查询。
-
-下一篇将继续分享：**如何把 MCP 工具调用结果设计成企业微信消息卡片**，以及如何为额度查询、审批和工单场景做统一的响应模板。
+下一篇会继续记录如何把额度查询结果做成企业微信消息卡片。
 
 > 如果这篇文章对你有帮助，欢迎点赞👍、收藏⭐、关注🔔，你的支持是我持续创作的动力！
 
 ---
 
-**相关资源：**
+## 十四、参考资料
 
 - [企业微信帮助中心：智能机器人如何使用插件](https://open.work.weixin.qq.com/help2/pc/cat?doc_id=21652)
 - [企业微信开发者中心：MCP 概述](https://developer.work.weixin.qq.com/document/path/101763)
-- [企业微信开发者中心](https://developer.work.weixin.qq.com/)
 - [MCP 2025-06-18 规范](https://modelcontextprotocol.io/specification/2025-06-18)
 - [MCP Streamable HTTP 传输](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports)
-- [MCP Authorization](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization)
 - [JSON-RPC 2.0 Specification](https://www.jsonrpc.org/specification)
 - [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk)
 - [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
 - [Nginx 官方文档](https://nginx.org/en/docs/)
 - [MDN Authorization Header](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Authorization)
 - [RFC 6750: Bearer Token Usage](https://www.rfc-editor.org/rfc/rfc6750)
-- [OWASP Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)
 - [OWASP Secrets Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html)
 - [Docker Compose 文档](https://docs.docker.com/compose/)
-- [Hexo 文档](https://hexo.io/docs/)
 - [少湖说博客归档](https://blog.shaohushuo.com/archives/)
