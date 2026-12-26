@@ -87,7 +87,7 @@
     <div class="mural">
       <div class="intro wrap">
         <div class="signature">
-          <h1>{{ config.author | escape }}<span class="seal" aria-hidden="true">观</span></h1>
+          <h1>{{ config.author | escape }}<span class="seal" aria-hidden="true">说</span></h1>
           <p class="motto">{{ home.motto | escape }}</p>
           <p class="bio">{{ home.intro | escape }}<br>{{ home.focus | escape }}</p>
           <div class="actions">
@@ -164,7 +164,7 @@
             <a class="project" href="{{ project.url | escape }}" target="_blank" rel="noopener">
               <h3>{{ project.name | escape }}</h3>
               <p>{{ project.description | escape }}</p>
-              <span class="more">AtomGit{{ icon('out', 15) }}</span>
+              <span class="more">{{ ('GitHub' if project.url.startsWith('https://github.com/') else 'AtomGit') }}{{ icon('out', 15) }}</span>
             </a>
           {% endfor %}
         </div>
@@ -213,7 +213,7 @@
     </div>
     <div class="end-bottom">
       <span>© {{ date(moment(), 'YYYY') }}　{{ home.name | escape }}</span>
-      <span class="verse">上善若水，水善利万物而不争。</span>
+      <span class="verse">含章可贞，或从王事，无成，有终</span>
       <a href="#top">回到顶部 {{ icon('up', 15) }}</a>
     </div>
   </footer>

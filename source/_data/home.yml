@@ -38,6 +38,12 @@ projects:
   - name: flutter_flutter
     description: 适配 OpenHarmony 的 Flutter SDK 和引擎，支持开发、调试和构建鸿蒙应用。
     url: https://atomgit.com/oh-flutter/flutter_flutter/
+  - name: spring-boot-starters
+    description: Spring Boot 自动配置组件集，涵盖数据访问、缓存、消息队列和 REST 接口。
+    url: https://github.com/springshield/spring-boot-starters
+  - name: ark-cli
+    description: 基于 Rust 的鸿蒙命令行工具，支持管理开发环境、构建应用和安装调试。
+    url: https://atomgit.com/nutpi/ark-cli
 
 book:
   title: 《鸿蒙Flutter开发实战》

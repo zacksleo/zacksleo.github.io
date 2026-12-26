@@ -1,0 +1,19 @@
+@font-face {
+  font-family: "Ma Shan Zheng";
+  src: url("ma-shan-zheng.ttf") format("truetype");
+  font-display: swap;
+}
+
+:root {
+  --paper: #faf9f3;
+  --ink: #202f2d;
+  --pine: #214e45;
+  --jade: #366157;
+  --muted: #5c655f;
+  --line: #d7d9cd;
+  --seal: #a63825;
+  --selection: #d9e4d9;
+  --selected-ink: #193d33;
+  --song: "Songti SC", STSong, "Noto Serif CJK SC", "Noto Serif SC", SimSun, serif;
+  --brush: "Ma Shan Zheng", "Kaiti SC", KaiTi, var(--song);
+}
