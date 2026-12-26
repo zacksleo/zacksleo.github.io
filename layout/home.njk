@@ -39,7 +39,7 @@
   {% if page.next %}<link rel="next" href="{{ url_for(page.next_link) }}">{% endif %}
   <link rel="preload" href="{{ url_for('home/ma-shan-zheng.ttf') }}" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="{{ url_for('home/lake.webp') }}" as="image">
-  <link rel="stylesheet" href="{{ url_for('home/home.css') }}">
+  <link rel="stylesheet" href="{{ url_for('home/homepage.css') }}">
   {{ open_graph({ url: full_url_for('/'), description: config.author + '，' + home.intro + '。' + home.focus, image: url_for('home/lake.webp') }) }}
   {{ next_inject('head') }}
   <script defer src="{{ url_for('home/home.js') }}"></script>

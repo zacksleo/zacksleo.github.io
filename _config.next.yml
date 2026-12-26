@@ -1,12 +1,18 @@
 
 # Define custom file paths.
-# Create your custom files in site directory `source/_data` and uncomment needed files below.
+# The theme customizations are in the hexo-theme-next submodule.
 custom_file_path:
   head: source/_data/head.njk
-  style: source/_data/blog.styl
-  #header: source/_data/header.njk
-  #sidebar: source/_data/sidebar.njk
+  style: hexo-theme-next/custom/blog.styl
 
 theme_color:
   light: '#faf9f3'
   dark: '#172522'
+
+menu:
+  home: /
+  archives: /archives/
+  about: /2099/09/09/README/
+
+menu_settings:
+  icons: false

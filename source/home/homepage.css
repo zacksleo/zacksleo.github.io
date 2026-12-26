@@ -177,10 +177,19 @@ time { font: 14px/1.4 Georgia, serif; color: var(--muted); letter-spacing: .06em
 .app-icon { width: 49px; border-radius: 23%; box-shadow: 0 1px 3px #17262618; }
 .app p, .project p, .shelf p { color: var(--muted); font-size: 15px; line-height: 1.8; margin: 16px 0 20px; letter-spacing: .02em; }
 .screen { position: absolute; width: 31%; right: 6%; top: 36px; box-shadow: 0 3px 19px #20363619; border-radius: 19px 19px 0 0; }
-.projects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 30px; padding-top: 30px; }
-.project { padding: 0 32px; border-left: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; }
-.project:nth-child(3n + 1) { padding-left: 0; border-left: 0; }
-.project:nth-child(3n) { padding-right: 0; }
+.projects {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 26px clamp(24px, 3vw, 46px);
+  padding-top: 26px;
+}
+.project {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
 .project h3 { font-size: 21px; font-weight: 700; }
 .project p { margin: 10px 0 16px; }
 .project .more { margin-top: auto; }
@@ -267,7 +276,6 @@ body:has(dialog:modal) { overflow: hidden; }
   .series h3 { font-size: 17px; }
   .tome { width: 91px; }
   .story h3 { font-size: 18px; }
-  .project { padding-inline: 22px; }
   .project h3 { font-size: 19px; }
   .shelf { gap: 26px; }
   .wx { padding-left: 26px; }
@@ -291,15 +299,14 @@ body:has(dialog:modal) { overflow: hidden; }
       linear-gradient(90deg, var(--paper), #faf9f3cc 35%, transparent 70%),
       linear-gradient(var(--paper), transparent 14%, transparent 81%, var(--paper));
   }
-  .reading, .shelf, .projects { grid-template-columns: 1fr; }
+  .reading, .shelf { grid-template-columns: 1fr; }
   .series-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 26px; }
   .app { padding: 24px; min-height: 235px; }
   .app-head { gap: 10px; }
   .app-icon { width: 37px; }
   .app h3 { font-size: 20px; }
   .screen { right: 3%; top: 20%; width: 35%; }
-  .projects { padding-top: 0; row-gap: 0; }
-  .project { padding: 24px 0; border: 0; border-bottom: 1px solid var(--line); }
+  .projects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .project p { margin: 7px 0 11px; }
   .wx { padding: 26px 0 0; border: 0; border-top: 1px solid var(--line); flex-direction: row-reverse; justify-content: flex-end; }
 }
@@ -354,6 +361,7 @@ body:has(dialog:modal) { overflow: hidden; }
   .tome { width: min(28%, 116px); }
   .series span { font-size: 13px; margin-top: 3px; }
   .block { margin-top: 44px; }
+  .projects { grid-template-columns: 1fr; row-gap: 18px; padding-top: 18px; }
   .app-row { grid-template-columns: 1fr; gap: 17px; padding-top: 19px; }
   .app { padding: 23px 18px; min-height: 224px; }
   .app h3 { font-size: 19px; }

@@ -1,0 +1,5 @@
+[submodule "hexo-theme-next"]
+	path = hexo-theme-next
+	url = ../zacksleo.github.io.git
+	branch = hexo-theme-next
+	shallow = true
