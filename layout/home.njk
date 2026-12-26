@@ -1,0 +1,242 @@
+{%- if page.current > 1 -%}
+  {{ partial('index.njk') }}
+{%- else -%}
+{% set home = site.data.home %}
+{% set content = home_content() %}
+{% set poster = url_for(home.book.poster) %}
+{% set wechat = url_for('images/qrcode.png') %}
+
+{% macro icon(name, size=18) -%}
+  <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" aria-hidden="true" class="icon">
+    <use href="#icon-{{ name }}"/>
+  </svg>
+{%- endmacro %}
+
+{% macro heading(title, lines) -%}
+  <h2>
+    <svg class="hexagram" viewBox="0 0 24 22" aria-hidden="true">
+      {% for line in lines %}
+        <path transform="translate(0 {{ loop.index0 * 4 }})" d="{% if line == '1' %}M0 0h24v2H0z{% else %}M0 0h10v2H0zM14 0h10v2H14z{% endif %}"/>
+      {% endfor %}
+    </svg>
+    {{ title }}
+  </h2>
+{%- endmacro %}
+
+{% macro qr() -%}
+  <span class="code"><img loading="lazy" src="{{ wechat }}" alt="少湖说公众号二维码" width="1684" height="1190"></span>
+{%- endmacro %}
+
+<!doctype html>
+<html lang="{{ config.language | escape }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf9f3">
+  <title>{{ config.title | escape }}</title>
+  <link rel="canonical" href="{{ full_url_for('/') }}">
+  <link rel="icon" href="{{ url_for('images/avatar.png') }}">
+  {% if page.next %}<link rel="next" href="{{ url_for(page.next_link) }}">{% endif %}
+  <link rel="preload" href="{{ url_for('home/ma-shan-zheng.ttf') }}" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="{{ url_for('home/lake.webp') }}" as="image">
+  <link rel="stylesheet" href="{{ url_for('home/home.css') }}">
+  {{ open_graph({ url: full_url_for('/'), description: config.author + '，' + home.intro + '。' + home.focus, image: url_for('home/lake.webp') }) }}
+  {{ next_inject('head') }}
+  <script defer src="{{ url_for('home/home.js') }}"></script>
+</head>
+<body id="top">
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" width="0" height="0" aria-hidden="true">
+    <defs>
+      <path id="icon-right" d="M3 12h17m-7-7 7 7-7 7"/>
+      <path id="icon-out" d="M5 19 19 5M6 5h13v13"/>
+      <path id="icon-down" d="M12 3v18m-7-7 7 7 7-7"/>
+      <path id="icon-up" d="M12 21V3m-7 7 7-7 7 7"/>
+      <path id="icon-next" d="M9 5l7 7-7 7"/>
+      <path id="icon-close" d="M5 5l14 14M19 5 5 19"/>
+      <path id="icon-menu" d="M2 6h20M2 12h12m-12 6h20"/>
+      <path id="icon-qr" d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM14 14h2v3h-2v4h3m4-7v3m-1 4h1"/>
+      <path id="icon-wechat" d="M10 16.6a10 10 0 0 1-3.3-.3L3 18l1-3.2a6.6 6.6 0 0 1-2.5-5C1.5 6 5 3 9.4 3c4 0 7.3 2.4 7.9 5.8M6.6 8.1h.3m4.7 0h.3 M22.8 14.6c0 1.6-.7 2.8-2.1 4l.6 2.6-3-1.4c-.6.2-1.2.3-2.1.3-3.6 0-6.6-2.5-6.6-5.5S12.6 9 16.2 9s6.6 2.5 6.6 5.6Zm-9-1.3h.3m4.3 0h.3"/>
+      <path id="icon-github" fill="currentColor" stroke="none" d="M12 .7a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.2.8-.6v-2.3c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.8 0-1.3.5-2.4 1.3-3.2-.1-.3-.5-1.6.1-3.2 0 0 1-.3 3.3 1.2a11 11 0 0 1 6 0c2.2-1.5 3.1-1.2 3.1-1.2.7 1.6.3 2.9.2 3.2A4.5 4.5 0 0 1 20 11c0 4.6-2.9 5.6-5.5 6 .5.4.8 1.1.8 2.2v3.3c0 .4.2.7.8.6A11.5 11.5 0 0 0 12 .7Z"/>
+    </defs>
+  </svg>
+  <header class="bar wrap">
+    <a class="brand" href="#top">
+      <svg class="mark" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 34A21.5 21.5 0 1 1 44 32M4 30c4-1 10-10 15-13l9 9m-6-6 5-4 7 7 3-2 7 7M2.5 32c6-4 12-6 22-3s14 5 21 1m-39 6c5-3 10-4 17-2s13 5 19 2m-32 4c7-4 17 2 26 1m-20 3q8 3 15 1"/>
+        <circle cx="28.5" cy="10" r="3.1" fill="#bb4831" stroke="none"/>
+      </svg>{{ home.name | escape }}
+    </a>
+    <button hidden class="menu" aria-expanded="false" aria-controls="navigation" aria-label="切换导航">
+      {{ icon('menu', 23) }}{{ icon('close', 23) }}
+    </button>
+    <nav id="navigation" aria-label="主导航">
+      <a href="#top" aria-current="page">首页</a>
+      <a href="#latest">文章</a>
+      <a href="#columns">专栏</a>
+      <a href="#apps">应用</a>
+      <a href="#open">开源</a>
+      <a href="#about">关于</a>
+    </nav>
+    <div class="utility">
+      <a href="{{ home.socials.GitHub | escape }}" target="_blank" rel="noopener" aria-label="GitHub">{{ icon('github', 21) }}</a>
+      <a href="#follow" data-dialog="wechat" aria-label="公众号少湖说">{{ icon('wechat', 23) }}</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="mural">
+      <div class="intro wrap">
+        <div class="signature">
+          <h1>{{ config.author | escape }}<span class="seal" aria-hidden="true">观</span></h1>
+          <p class="motto">{{ home.motto | escape }}</p>
+          <p class="bio">{{ home.intro | escape }}<br>{{ home.focus | escape }}</p>
+          <div class="actions">
+            <a class="cta" href="#latest">阅读文章{{ icon('down', 16) }}</a>
+            <a class="cta2" href="#follow" data-dialog="wechat">{{ icon('qr', 20) }}关注公众号</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <div class="reading">
+        <section id="latest">
+          <div class="head">
+            {{ heading('最新文章', '110000') }}
+            <a class="more" href="{{ url_for(config.archive_dir + '/') }}">全部文章{{ icon('right', 17) }}</a>
+          </div>
+          {% for post in content.latest %}
+            <a class="story" href="{{ url_for(post.path) | escape }}">
+              <div>
+                <div class="meta">
+                  {{ time_tag(post.date, 'YYYY.MM.DD') }}
+                  {% if post.topic %}<span>{{ post.topic | escape }}</span>{% endif %}
+                </div>
+                <h3>{{ post.title | escape }}</h3>
+              </div>
+              {{ icon('out', 16) }}
+            </a>
+          {% endfor %}
+        </section>
+
+        <section id="columns">
+          <div class="head">
+            {{ heading('精选专栏', '101101') }}
+            <a class="more" href="#columns-dialog" data-dialog="columns-dialog">全部专栏{{ icon('right', 17) }}</a>
+          </div>
+          <div class="series-grid">
+            {% for column in content.columns %}
+              {% if loop.index <= 4 %}
+                <a class="series" href="{{ url_for(column.path) | escape }}">
+                  <div class="tome" aria-hidden="true"></div>
+                  <div><h3>{{ column.title | escape }}</h3><span>{{ column.count }} 篇</span></div>
+                  {{ icon('next', 15) }}
+                </a>
+              {% endif %}
+            {% endfor %}
+          </div>
+        </section>
+      </div>
+
+      <section id="apps" class="block">
+        <div class="head">{{ heading('APP 作品', '010010') }}</div>
+        <div class="app-row">
+          {% for app in home.apps %}
+            <a class="app" href="{{ app.url | escape }}" target="_blank" rel="noopener">
+              <div class="app-copy">
+                <div class="app-head">
+                  <img class="app-icon" src="{{ url_for('home/' + app.image + '-icon.webp') }}" loading="lazy" alt="" width="49" height="49">
+                  <h3>{{ app.name | escape }}</h3>
+                </div>
+                <p>{{ app.description | escape }}</p>
+                <span class="more">华为应用市场{{ icon('out', 15) }}</span>
+              </div>
+              <img class="screen" src="{{ url_for('home/' + app.image + '.webp') }}" loading="lazy" alt="{{ app.name | escape }}界面" width="1080" height="1920">
+            </a>
+          {% endfor %}
+        </div>
+      </section>
+
+      <section id="open" class="block">
+        <div class="head">{{ heading('开源作品', '111111') }}</div>
+        <div class="projects">
+          {% for project in home.projects %}
+            <a class="project" href="{{ project.url | escape }}" target="_blank" rel="noopener">
+              <h3>{{ project.name | escape }}</h3>
+              <p>{{ project.description | escape }}</p>
+              <span class="more">AtomGit{{ icon('out', 15) }}</span>
+            </a>
+          {% endfor %}
+        </div>
+      </section>
+
+      <section class="shelf block" id="follow" aria-label="图书与公众号">
+        <div class="book">
+          <a class="cover" href="{{ home.book.url | escape }}" target="_blank" rel="noopener" aria-label="在 Gitee 查看图书资料">
+            <img loading="lazy" src="{{ poster }}" alt="" width="1440" height="2560">
+          </a>
+          <div>
+            <h2><a href="{{ home.book.url | escape }}" target="_blank" rel="noopener">{{ home.book.title | escape }}</a></h2>
+            <p>{{ home.book.description | escape }}</p>
+            <div class="book-links">
+              <a class="more" href="{{ home.book.url | escape }}" target="_blank" rel="noopener">Gitee 资料{{ icon('out', 15) }}</a>
+              <a class="more" href="{{ poster }}" data-dialog="book">购书码{{ icon('qr', 16) }}</a>
+            </div>
+          </div>
+        </div>
+        <a class="wx" href="{{ wechat }}" data-dialog="wechat">
+          <div>
+            <h2>公众号 · {{ home.name | escape }}</h2>
+            <p>分享鸿蒙与 Flutter 开发经验。<br>微信扫码关注，加入交流群。</p>
+            <span class="more">放大二维码{{ icon('qr', 16) }}</span>
+          </div>
+          {{ qr() }}
+        </a>
+      </section>
+    </div>
+  </main>
+
+  <footer class="wrap" id="about">
+    <div class="end-top">
+      <a class="about" href="{{ full_url_for(home.profile) }}">
+        <img src="{{ url_for('images/avatar.png') }}" width="66" height="66" alt="" loading="lazy">
+        <div>
+          <b>{{ config.author | escape }}</b> <span class="more">关于我 {{ icon('out', 13) }}</span>
+          <p>独立开发者、全栈技术专家、华为开发者专家（HDE）<br>HarmonyOS 开发者达人、坚果派专家、OpenHarmony 布道师</p>
+        </div>
+      </a>
+      <div class="social">
+        {% for name, link in home.socials %}
+          <a href="{{ link | escape }}" target="_blank" rel="noopener">{{ name | escape }}</a>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="end-bottom">
+      <span>© {{ date(moment(), 'YYYY') }}　{{ home.name | escape }}</span>
+      <span class="verse">上善若水，水善利万物而不争。</span>
+      <a href="#top">回到顶部 {{ icon('up', 15) }}</a>
+    </div>
+  </footer>
+
+  <dialog id="columns-dialog" aria-labelledby="column-title">
+    <form method="dialog"><button aria-label="关闭">{{ icon('close') }}</button></form>
+    <div id="all-columns">
+      <h2 id="column-title">全部专栏</h2>
+      {% for column in content.columns %}
+        <a href="{{ url_for(column.path) | escape }}">{{ column.title | escape }}<span>{{ column.count }} 篇</span></a>
+      {% endfor %}
+    </div>
+  </dialog>
+  <dialog id="wechat" aria-labelledby="wechat-title">
+    <form method="dialog"><button aria-label="关闭">{{ icon('close') }}</button></form>
+    <h2 id="wechat-title">公众号 · {{ home.name | escape }}</h2>
+    {{ qr() }}
+    <p>微信扫码或长按识别，关注后加入交流群。</p>
+  </dialog>
+  <dialog id="book" aria-label="{{ home.book.title | escape }}购书码">
+    <form method="dialog"><button aria-label="关闭">{{ icon('close') }}</button></form>
+    <img loading="lazy" src="{{ poster }}" alt="{{ home.book.title | escape }}购书码" width="1440" height="2560">
+  </dialog>
+</body>
+</html>
+{%- endif -%}

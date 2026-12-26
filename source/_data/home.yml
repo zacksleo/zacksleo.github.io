@@ -1,0 +1,55 @@
+name: 少湖说
+motto: 少胡说，多观察。
+intro: 独立开发者，华为开发者专家（HDE）
+focus: 专注鸿蒙与 Flutter，写代码，也写书。
+profile: 2099/09/09/README/
+
+# 标签名对应首页显示名。前四个专栏在首页展开，其余收在“全部专栏”中。
+columns:
+  鸿蒙Flutter实战: 鸿蒙 Flutter 实战
+  鸿蒙智能体开发实战: 鸿蒙智能体开发实战
+  鸿蒙Flutter插件精选: 鸿蒙 Flutter 插件精选
+  在鸿蒙PC上进行Flutter开发: 鸿蒙 PC · Flutter 开发
+  鸿蒙原生开发手记: 鸿蒙原生开发手记
+  FlutterWeb实战: Flutter Web 实战
+  阿里云服务迁移实战: 阿里云服务迁移实战
+  蚂蚁开放联盟链实战: 蚂蚁开放联盟链实战
+  宝塔运维实战: 宝塔运维实战
+  OpenClaw实战: OpenClaw 实战
+  GitLab-CI: GitLab CI 实战
+
+apps:
+  - name: 笔迹心理
+    image: biji
+    description: 写几个字，回看落笔、转折和停顿。在一笔一画间，观察自己。
+    url: https://appgallery.huawei.com/app/detail?id=com.bijixinli.bijixinli_flutter&channelId=SHARE&source=appshare
+  - name: 墨米阅读
+    image: momi
+    description: 导入本地书籍，随手划线、记笔记。下次打开，从上次读到的地方继续。
+    url: https://appgallery.huawei.com/app/detail?id=com.moread.moread&channelId=SHARE&source=appshare
+
+projects:
+  - name: harmony_ui
+    description: 用一套 Flutter 组件，为鸿蒙手机、折叠屏、平板、电脑、智慧屏和车机设计界面。
+    url: https://atomgit.com/oh-flutter/harmony_ui
+  - name: flutter-ohos-expert-agent
+    description: 让智能体检查 Flutter 项目依赖、适配鸿蒙插件，并在设备上验证应用。
+    url: https://atomgit.com/zacksleo/flutter-ohos-expert-agent
+  - name: flutter_flutter
+    description: 适配 OpenHarmony 的 Flutter SDK 和引擎，支持开发、调试和构建鸿蒙应用。
+    url: https://atomgit.com/oh-flutter/flutter_flutter/
+
+book:
+  title: 《鸿蒙Flutter开发实战》
+  description: 从 Flutter 3.35 的鸿蒙适配原理讲起，涵盖混合开发、插件适配、性能优化和鸿蒙 PC 实战。
+  url: https://gitee.com/nutpi/gitbook-harmonyos-flutter
+  poster: images/ohos-flutter-in-action-book.jpg
+
+socials:
+  GitHub: https://github.com/zacksleo
+  CSDN: https://blog.csdn.net/zackslee
+  Bilibili: https://space.bilibili.com/50859832
+  掘金: https://juejin.cn/user/4125023356596126
+  微博: https://weibo.com/shaohushuo
+  X: https://x.com/shaohushuo
+  YouTube: https://www.youtube.com/@shaohushuo

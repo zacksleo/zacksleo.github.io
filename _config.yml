@@ -27,6 +27,7 @@ category_dir: categories
 code_dir: downloads/code
 i18n_dir: :lang
 skip_render:
+  - home/**
 
 # Writing
 new_post_name: :title.md # File name of new posts
@@ -53,6 +54,7 @@ highlight:
 # order_by: Posts order. (Order by date descending by default)
 index_generator:
   path: ''
+  layout: [home, index]
   per_page: 3
   order_by: -date
 
