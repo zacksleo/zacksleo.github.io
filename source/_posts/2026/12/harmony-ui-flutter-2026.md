@@ -472,17 +472,23 @@ expect(pixel, 0x000000ff);
 因此，即使调用的时候传了 `lightMaterial: true`，墨水屏主题下也不额外绘制这层材质。
 这个判断放在组件内部，使用组件的地方就不用再写一次了。
 
-### 8.2 鸿蒙电脑
+### 8.2 在鸿蒙电脑上，返回到哪儿去
 
-在手机上点一下返回，从笔记列表回到书籍详情。换成鸿蒙电脑，窗口足够宽，能不能把这两个页面放到一起呢？
+前面读书笔记的第一条，记的是 `ohos-local`。今年买了台鸿蒙版的华为 MateBook，我在 [oh-flutter](https://atomgit.com/oh-flutter/flutter_flutter) 社区**率先将 Flutter 开发工具链适配到了鸿蒙 PC**。
+
+这样一来，给 harmony_ui 适配鸿蒙 PC 就方便多了。在 MateBook 上改完代码，执行 [`flutter run -d ohos-local`](https://blog.shaohushuo.com/2026/11/18/ohos-pc-flutter-02/)，调试的正是眼前这台 MateBook。
+
+这回试一下返回键，咱们换个操作，**把窗口拖窄一点**。
 
 ![harmony_ui 中同一份项目资料的手机和电脑布局](https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutter-2026/08b-workspace.jpg)
 
-*[多设备体验馆](https://harmonyui.shaohushuo.com/lab.html)中的项目资料示例，左边是手机，右边是电脑。*
+*[多设备体验馆](https://harmonyui.shaohushuo.com/lab.html)里的“项目资料”，左边是手机，右边是电脑。*
 
-如果把图中的项目资料换成书架，左边选择一本书，中间列出这本书的笔记，右边显示笔记所在的原文。
-查阅技术资料的时候，点一下笔记就能对照前后几段代码，不用在笔记列表和原文之间来回切换。
-这个想法可以用在墨米阅读里，本文的 Demo 只实现了单栏列表。
+看右图，点一下中间的“交互走查”，右边就显示相应的内容。这时候要返回列表，列表不就在旁边吗？
+
+随着窗口变窄，`OhosAdaptivePanes` 先把左边的分类收起来，再把列表收起来，只留下刚才打开的“交互走查”。这时候点一下返回，列表又出来了，键盘焦点也回到了“交互走查”这一行。
+
+我想把这个布局用到墨米阅读里。左边是书架，中间是笔记，右边是原文。点一下笔记，就能看到当时划线的那几行代码。
 
 ## 九、如何运行示例
 
@@ -534,28 +540,6 @@ flutter run
 前面在输入框里写的那条笔记，倒是可以留着。
 
 **列表滑上去以后，再点一下返回键。**
-
-## 附录　在鸿蒙 PC 上进行 Flutter 开发
-
-读书笔记的截图里，第一条笔记提到了一个设备名 `ohos-local`。有的小伙伴可能会问，这个设备是哪儿来的？
-
-去年写[《鸿蒙 Flutter 实战》第一篇](https://blog.shaohushuo.com/2025/06/05/鸿蒙Flutter实战/01-搭建开发环境/)，搭建开发环境分 Mac、Windows 两种情况，Mac 后面还特意加了个“推荐”。今年买了台鸿蒙版的华为 MateBook，翻出自己写的教程，倒是先用不上了。
-
-今年，我在 [oh-flutter](https://atomgit.com/oh-flutter/flutter_flutter) 社区**率先将 Flutter 开发工具链适配到了鸿蒙 PC**，也做了 DevEco Code 的适配。写代码、编译、签名、安装、调试，都在这台 MateBook 上完成。
-
-当时执行 `hdc list targets`，结果是 `[Empty]`。电脑上没接手机，当然是空的。问题是，我要调试的恰好就是这台电脑。
-
-于是给 Flutter [增加了一台本机设备](https://atomgit.com/oh-flutter/flutter_flutter/commit/61d4e6302eed9576d3e29c11b1fc8f59f7134d13)，取名 `ohos-local`。配置好签名以后，执行以下命令即可。
-
-```bash
-flutter run -d ohos-local
-```
-
-![鸿蒙 PC 上使用 ohos-local 运行 Flutter 默认计数器](https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutter-2026/01-flutter-pc.png)
-
-*当时用来验证的 Flutter 默认计数器，在 MateBook 上编译，直接安装到这台 MateBook 上运行。*
-
-至于[如何在鸿蒙电脑上跑 Widget 测试](https://blog.shaohushuo.com/2026/11/18/ohos-pc-flutter-09/)，以及[修改了代码，热重载怎么没反应](https://blog.shaohushuo.com/2026/11/18/ohos-pc-flutter-10/)，之前分别写过文章。前前后后写了 11 篇，整理在[《在鸿蒙PC上进行Flutter开发》](https://blog.shaohushuo.com/tags/在鸿蒙PC上进行Flutter开发/)专栏里。
 
 ---
 
