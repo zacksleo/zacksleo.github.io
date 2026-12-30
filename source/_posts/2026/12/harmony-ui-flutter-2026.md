@@ -14,7 +14,7 @@ tags:
 categories:
   - 鸿蒙
   - Flutter
-description: "给 Flutter 标题栏加上鸿蒙 7 的沉浸光感，列表一滚动，返回键和加号就点不动了。结合读书笔记 Demo，记录 harmony_ui 的绘制、点击测试，以及我在鸿蒙 PC 上适配 Flutter 开发工具链的经历。"
+description: "给读书笔记加上鸿蒙 7 的沉浸光感，列表只滚动了 1 个逻辑像素，返回键和加号就都点不动了。把遮罩改成全透明，怎么还不行？结合 harmony_ui 的源码和 Flutter 测试，看看这两个按钮究竟被谁挡住了。"
 cover: https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutter-2026/07-harmony-ui.jpg
 ---
 
@@ -29,13 +29,15 @@ cover: https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutt
 
 中间少了一步，**把列表往上滑一下**。
 
+更有意思的是，把列表拉回到顶部，两个按钮又都好使了。
+
 ![旧版标题栏上滑后的读书笔记页面](https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutter-2026/16-title-before.png)
 
 *把原来那段代码换回来，列表往上滚动 40 个逻辑像素。注意左上角的返回键和右上角的加号。*
 
 大家好，我是[少湖](https://blog.shaohushuo.com/)，独立开发者，华为开发者专家（HDE）。
 之前在[开源鸿蒙跨平台社区](https://openharmonycrossplatform.csdn.net/)分享过不少 Flutter 三方库鸿蒙化的文章。
-今年除了在鸿蒙电脑上适配 Flutter 开发工具链，还动手开发了一个组件库，取名 harmony_ui。
+今年自己也动手写了套 Flutter 组件，取名 harmony_ui。
 趁着年底，结合这个 Issue，和大家聊聊在 Flutter 中如何实现 HarmonyOS 7 的沉浸光感效果。
 
 ![杭州开放原子技术沙龙现场交流](https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutter-2026/13-salon.jpg)
@@ -210,7 +212,7 @@ OhosChipGroup(
 `OhosAppBar` 也有这个属性，另外还有一个 `scrollEffect`，用于处理滚动过程中的变化。为了复现开头的问题，这个页面的标题栏单独使用 `scrollEffect`，没有叠加常驻的光感材质。
 
 读书笔记这个页面，标题栏固定在顶部，列表在标题栏下面滚动。
-为了方便大家复现，先交代一下两个组件的位置关系。
+先看一下两个组件的位置关系。
 
 ```text
 Stack
@@ -252,7 +254,7 @@ OhosAppBar(
 ### 6.1 看一下原来的代码
 
 找到 `OhosAppBar` 中处理滚动效果的 `_ScrollEffectBar`，查看[修改前的实现](https://atomgit.com/oh-flutter/harmony_ui/blob/45de516f10dd2e738b726913ba43858f3b8b42e4/lib/src/widgets/ohos_app_bar.dart)。
-前面有这么一段判断。
+分类按钮的光感先留着不动，单看标题栏里这段判断。
 
 ```dart
 final double t = _progress;
@@ -291,12 +293,35 @@ Stack(
 问题就出在“上面”这两个字。
 本意是放在模糊背景的上面，结果放在了整个标题栏的上面。
 
-滚动到一定距离，`eased` 为 1，白色遮罩的 alpha 值为 0.5，下面的文字和图标自然也就跟着变浅了。
-至于点击事件，Stack 从上往下做命中测试，最上面这个铺满标题栏的 ColoredBox 先被点中了。
+这个例子中，列表滚动 20 个逻辑像素，`eased` 就到了 1。算一下，白色遮罩的 alpha 值为 0.20 + 0.30，正好是 0.5。难怪“读书笔记”几个字也跟着变浅了。
 
-### 6.2 改一下绘制顺序
+### 6.2 改成透明的试试
 
-给 ColoredBox 包一层 `IgnorePointer`，点击问题可以解决，标题颜色仍然不对。
+那好办，先把上面的颜色换一下。
+
+```dart
+child: const ColoredBox(color: Colors.transparent),
+```
+
+再往上滑一下，标题的颜色正常了。点一下返回，没反应。再点一下加号，还是没反应。
+
+这个 `ColoredBox` 连个 `onTap` 都没有，怎么还会影响下面的按钮呢？
+
+在 Flutter 源码的 `basic.dart` 中找到 `_RenderColoredBox`，看一下它的构造方法。
+
+```dart
+_RenderColoredBox({required Color color})
+  : _color = color,
+    super(behavior: HitTestBehavior.opaque);
+```
+
+`Colors.transparent` 管的是画什么颜色。至于手指点下去能不能点到下面的按钮，还得看这里的 `HitTestBehavior.opaque`。
+`Stack` 先从最后画上去的子组件开始做命中测试。这个色块又是用 `Positioned.fill` 铺满的，点左边、点右边，点到的都是它。
+
+反过来，把颜色改回去，只给 `ColoredBox` 包一层 `IgnorePointer`，两个按钮都能点了，“读书笔记”几个字又变浅了。
+
+### 6.3 调整一下绘制顺序
+
 既然白色是加给背景的，干脆将模糊、颜色、渐变一起处理完，最后再绘制标题栏的内容。
 
 以下是[现在的处理方式](https://atomgit.com/oh-flutter/harmony_ui/blob/main/lib/src/widgets/ohos_app_bar.dart)，省略分割线部分。
@@ -329,7 +354,7 @@ Stack(
 
 ## 七、怎么测试一个返回键
 
-### 7.1 模拟一次操作
+### 7.1 往上滑多少合适
 
 如果只写下面这一行断言，原来的代码也可以通过测试。
 
@@ -337,34 +362,66 @@ Stack(
 expect(find.byIcon(Icons.add), findsOneWidget);
 ```
 
-加号一直都在，肉眼也能看见。还要再检查一下，它到底能不能点到。
+加号一直都在，肉眼也能看见。我把读书笔记的例子复制了一份，只替换 `_ScrollEffectBar` 这一个类。给列表指定一个滚动位置，再用 `hitTestable()` 看看能不能点到这两个按钮。
 
 ```dart
-final add = find.byIcon(Icons.add);
-expect(add.hitTestable(), findsOneWidget);
-await tester.tap(add);
-await tester.pumpAndSettle();
-expect(find.text('添加笔记'), findsOneWidget);
-```
+final scroll = t.widget<ListView>(find.byType(ListView)).controller!;
+scroll.jumpTo(40);
+await t.pumpAndSettle();
 
-为了重现这个问题，我在工程副本里，只替换了 `_ScrollEffectBar` 这一个类。
-页面不变，分别检查两种实现，结果如下。
+final back = find.byIcon(Icons.arrow_back_rounded);
+final add = find.byIcon(Icons.add);
+expect(back.hitTestable(), findsOneWidget);
+expect(add.hitTestable(), findsOneWidget);
+```
 
 | 列表滚动距离 | 原来的返回键、加号 | 0.6.5 的返回键、加号 |
 | ---: | --- | --- |
 | 0 | 均能点到 | 均能点到 |
+| 1 | 均点不到 | 均能点到 |
 | 10 | 均点不到 | 均能点到 |
+| 20 | 均点不到 | 均能点到 |
 | 40 | 均点不到 | 均能点到 |
 | 92 | 均点不到 | 均能点到 |
+| 回到 0 | 均能点到 | 均能点到 |
 
-距离单位为逻辑像素，表格中记录的是两个按钮的命中测试结果。
-换回 0.6.5，继续点击加号，输入一条笔记。
+前面两张截图，列表都滚动了 40 个逻辑像素。其实，**只要滚动 1 个逻辑像素就能重现**。
+
+翻一下 `OhosAppBarScrollEffectOptions` 的构造方法，`blurEffectiveStartOffset` 默认是 0，`blurEffectiveEndOffset` 是 20。滚动 1 个逻辑像素，`_ScrollEffectBar` 中的进度就到了 1/20。模糊效果还没怎么看出来，那个铺满标题栏的 `ColoredBox` 倒是已经加上去了。
+
+### 7.2 保存以后，再滑一下
+
+换回 0.6.5，点击右上角的加号，输入一条笔记。
 
 ![滚动列表以后点击加号添加笔记](https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutter-2026/18-add-note.png)
 
 *截图中的笔记就写了一句话，列表滑上去以后，再点一下返回键。*
 
-### 7.2 再看一下标题颜色
+添加一条笔记，点保存，再点返回，回到了书籍详情页。这样一来，返回按钮的测试是不是就可以通过了呢？
+
+再看一下本文 2.2 节，保存笔记的时候，最后一行代码写的是什么？
+
+```dart
+if (scroll.hasClients) scroll.jumpTo(0);
+```
+
+好不容易把列表滑上去了，点了一下保存，又给滑回来了。此时滚动距离是 0，拿文章开头那段有问题的代码来测，返回键也能点。
+
+所以，在测试返回按钮之前，还得再滑一次。下面是读书笔记 Demo 中的几行测试代码。
+
+```dart
+scroll.jumpTo(40);
+await t.pumpAndSettle();
+await t.tap(find.byIcon(Icons.arrow_back_rounded));
+await t.pumpAndSettle();
+expect(find.text('查看笔记'), findsOneWidget);
+```
+
+“查看笔记”是书籍详情页上的按钮。回到详情页，再点进去，刚添加的笔记还在。
+
+到这里，返回键和加号的点击处理方法，一行代码都没改。
+
+### 7.3 再看一下标题颜色
 
 怎么知道标题的颜色有没有变化呢？
 用“读书笔记”四个字去取色，选中的位置刚好是两个字中间的空白，取到的很可能就是背景色。
@@ -378,147 +435,7 @@ expect(pixel, 0x000000ff);
 顺便提一下，这里读的是图片中的 RGBA 数据，最后两位 ff 表示不透明。
 平时在 Flutter 里写黑色使用的 `Color(0xff000000)`，透明度在前面。
 
-#### 自动返回按钮
-
-最后，再试试组件自动添加的返回按钮。
-
-```dart
-await tester.tap(find.byIcon(Icons.arrow_back_rounded));
-await tester.pumpAndSettle();
-expect(find.byKey(page), findsNothing);
-expect(find.text('首页'), findsOneWidget);
-```
-
-两个按钮的点击处理方法，一行代码都没改。
-
-## 八、换个设备试试
-
-### 8.1 墨水屏
-
-做阅读类应用，除了浅色、深色主题，我还比较关心墨水屏上的显示效果。
-
-![阅读显示在浅色、深色、墨水屏和深色墨水屏主题下的对比](https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutter-2026/08-reading.jpg)
-
-*这是 harmony_ui 的阅读设置示例。从左到右依次为浅色、深色、墨水屏、深色墨水屏。*
-
-以刚才的两个分类按钮为例，在彩屏上，选中的一项是蓝色，另外一项可以隐约看到下面的底色。
-换成墨水屏，模糊、光晕都去掉，选中哪一项还得看得出来。
-
-因此，即使调用的时候传了 `lightMaterial: true`，墨水屏主题下也不额外绘制这层材质。
-这个判断放在组件内部，使用组件的地方就不用再写一次了。
-
-### 8.2 鸿蒙电脑
-
-以前介绍 Flutter 跨平台开发，举例比较多的是 Android、iOS、鸿蒙三个平台。
-现在光鸿蒙电脑这一个平台，窗口拖大拖小，布局都得跟着调整。
-
-![harmony_ui 中同一份项目资料的手机和电脑布局](https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutter-2026/08b-workspace.jpg)
-
-*[多设备体验馆](https://harmonyui.shaohushuo.com/lab.html)中的项目资料示例，左边是手机，右边是电脑。*
-
-如果把图中的项目资料换成书架，左边选择一本书，中间列出这本书的笔记，右边显示笔记所在的原文。
-查阅技术资料的时候，点一下笔记就能对照前后几段代码，不用在笔记列表和原文之间来回切换。
-这个想法可以用在墨米阅读里，本文的 Demo 只实现了单栏列表。
-
-## 九、在鸿蒙 PC 上进行 Flutter 开发
-
-前面读书笔记的截图中，第一条笔记写的是“在鸿蒙电脑上调试本机应用，设备名是 ohos-local”。这个设备名是怎么来的呢？
-
-去年写[《鸿蒙 Flutter 实战》第一篇](https://blog.shaohushuo.com/2025/06/05/鸿蒙Flutter实战/01-搭建开发环境/)，介绍如何搭建开发环境，分 Mac、Windows 两种情况，Mac 后面还特意加了个“推荐”。今年买了台鸿蒙版的华为 MateBook，想在这台电脑上搭建一套鸿蒙 Flutter 开发环境，自己写的教程倒是先用不上了。
-
-平时我们讲 Flutter 适配鸿蒙，举例来说，在 Mac 上编译一个 HAP，安装到鸿蒙电脑上运行。现在把 Mac 拿掉，代码在鸿蒙电脑上写，编译、签名、安装、调试也都在这台电脑上完成。
-
-今年，我在 [oh-flutter](https://atomgit.com/oh-flutter/flutter_flutter) 社区**率先将 Flutter 开发工具链适配到了鸿蒙 PC**。这期间也做了 DevEco Code 在鸿蒙 PC 上的适配。
-
-### 9.1 让 Flutter 识别本机
-
-`flutter_tools` 本身就是用 Dart 开发的。当时并没有现成的适用于鸿蒙 PC 的 Dart SDK 可供下载。为此编译了适用于 musl、ARM64 环境的 Dart SDK，将 `flutter_tools` 编译成 AOT 快照，签名以后在鸿蒙电脑上运行。
-
-接下来要连接设备了。打开终端，执行以下命令。
-
-```bash
-$ hdc list targets
-[Empty]
-```
-
-电脑上没有连接手机，输出为空，很正常。问题是我要调试的恰好就是这台电脑。
-
-11 月 16 日，我在[这次提交](https://atomgit.com/oh-flutter/flutter_flutter/commit/61d4e6302eed9576d3e29c11b1fc8f59f7134d13)里给 Flutter 增加了一个本地桌面设备，取名 `ohos-local`。安装 HAP 的时候，通过本机的无线调试通道进行。
-
-这时候又有个问题，连上无线调试，hdc 多出来一个 `127.0.0.1` 开头的设备。假如不做处理，Flutter 会把它当成一部手机。刚才一台设备都没有，现在倒好，一台电脑、一部手机，实际上都是我手头这台 MateBook。于是又把这个重复的设备过滤掉了。
-
-在配置好签名的 Flutter 工程中，执行以下命令。
-
-```bash
-flutter devices
-flutter run -d ohos-local
-```
-
-![鸿蒙 PC 上使用 ohos-local 运行 Flutter 默认计数器](https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutter-2026/01-flutter-pc.png)
-
-*当时用来验证的 Flutter 默认计数器，在 MateBook 上编译，直接安装到这台 MateBook 上运行。*
-
-### 9.2 刚刚修改的文件，怎么跑到 1970 年去了
-
-应用运行起来以后，修改 `lib/main.dart`，保存，按 `r` 热重载，控制台每次都提示 `Reloaded 0 libraries`。
-
-Flutter 判断一个文件有没有修改，会用到文件的最后修改时间。查看 `FileStat.modified`，刚刚保存的文件，修改时间竟然是 1970 年。如此说来，任凭我怎么改，文件也早于上一次编译时间。
-
-对照 Dart 中 Linux 和鸿蒙的实现，发现鸿蒙侧返回的是毫秒，Dart 侧按微秒处理，差了 1000 倍。`runtime/bin/file_ohos.cc` 中的改动如下。
-
-```diff
-- return st.st_mtim.tv_sec * 1000 + st.st_mtim.tv_nsec / 1000000;
-+ return st.st_mtim.tv_sec * 1000000 + st.st_mtim.tv_nsec / 1000;
-```
-
-重新编译，替换 `dart.bin`，再次修改文件，热重载正常。这是当时记录下来的输出。
-
-```text
-Performing hot reload...
-Reloaded 1 of 765 libraries in 412ms.
-```
-
-### 9.3 应用可以运行了，测试呢
-
-前面给返回键写的那几行测试代码，平时直接执行 `flutter test` 即可。最初在鸿蒙电脑上，计数器已经可以正常运行了，计数器工程自带的测试反倒运行不了。
-
-原因也很简单，运行 Widget 测试用到的是开发机上的 `flutter_tester`。随引擎下载的 Linux ARM64 版本依赖 glibc，同样是 ARM64，拿到鸿蒙电脑上照样用不了。后来从引擎源码重新编译了鸿蒙版的 `flutter_tester`，补齐 ICU 数据等依赖，模板工程里的两个用例才跑通。
-
-从[本机设备识别](https://blog.shaohushuo.com/2026/11/18/ohos-pc-flutter-02/)、[编译签名](https://blog.shaohushuo.com/2026/11/18/ohos-pc-flutter-03/)，到 [flutter test](https://blog.shaohushuo.com/2026/11/18/ohos-pc-flutter-09/)、[热重载](https://blog.shaohushuo.com/2026/11/18/ohos-pc-flutter-10/)，再到[多窗口、输入法](https://blog.shaohushuo.com/2026/12/03/ohos-pc-flutter-11/)，陆陆续续写了 11 篇，整理在[《在鸿蒙PC上进行Flutter开发》](https://blog.shaohushuo.com/tags/在鸿蒙PC上进行Flutter开发/)专栏里。
-
-## 十、如何运行示例
-
-在已有 Flutter 工程的 `pubspec.yaml` 中添加依赖。
-本文使用的是 [0.6.5](https://pub.dev/packages/harmony_ui/versions/0.6.5)，最低要求 Flutter 3.35、Dart 3.9.2。
-
-```yaml
-dependencies:
-  flutter:
-    sdk: flutter
-  harmony_ui: 0.6.5
-```
-
-如果只想看标题栏的交互，把上面提到的 ListView 和 OhosAppBar 放在一个页面即可。
-注意以下几点。
-
-1. 将 `OhosTheme` 放在 MaterialApp 外层，保证从书籍详情跳转到笔记页面以后，仍然可以获取到主题。
-2. 列表中多放几条数据，至少要能滚动。只有一两条笔记，页面一屏就显示完了，想重现这个问题还真不容易。
-3. 用 `Navigator.push` 打开笔记页面，才有上一个页面可供返回。
-
-另外，想直接看组件库里的完整示例，可以下载 [harmony_ui 源码](https://atomgit.com/oh-flutter/harmony_ui)，在仓库根目录下执行以下命令。
-
-```bash
-flutter pub get
-flutter test test/interaction_motion_test.dart
-cd example
-flutter pub get
-flutter run
-```
-
-进入组件画廊，打开「官方案例」，可以操作前面提到的探索和游戏两个页面。
-没有开发环境的也可以打开[在线组件画廊](https://harmonyui.shaohushuo.com/demo/)体验。
-
-## 十一、补充一个测试用例
+### 7.4 给 AI 补充一个测试用例
 
 给 AI 一张读书笔记的截图，页面倒是很容易做出来。
 单从截图上，很难看出我是在全部笔记里添加的，还是在已标记里添加的。
@@ -539,6 +456,66 @@ flutter run
 鸿蒙系统返回什么材质档位，还需要在具体设备上查询。
 本文的截图中，读书笔记页面是 Flutter 测试环境下实际绘制的，笔记暂时保存在内存中。
 
+## 八、换个设备试试
+
+### 8.1 墨水屏
+
+做阅读类应用，除了浅色、深色主题，我还比较关心墨水屏上的显示效果。
+
+![阅读显示在浅色、深色、墨水屏和深色墨水屏主题下的对比](https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutter-2026/08-reading.jpg)
+
+*这是 harmony_ui 的阅读设置示例。从左到右依次为浅色、深色、墨水屏、深色墨水屏。*
+
+以刚才的两个分类按钮为例，在彩屏上，选中的一项是蓝色，另外一项可以隐约看到下面的底色。
+换成墨水屏，模糊、光晕都去掉，选中哪一项还得看得出来。
+
+因此，即使调用的时候传了 `lightMaterial: true`，墨水屏主题下也不额外绘制这层材质。
+这个判断放在组件内部，使用组件的地方就不用再写一次了。
+
+### 8.2 鸿蒙电脑
+
+在手机上点一下返回，从笔记列表回到书籍详情。换成鸿蒙电脑，窗口足够宽，能不能把这两个页面放到一起呢？
+
+![harmony_ui 中同一份项目资料的手机和电脑布局](https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutter-2026/08b-workspace.jpg)
+
+*[多设备体验馆](https://harmonyui.shaohushuo.com/lab.html)中的项目资料示例，左边是手机，右边是电脑。*
+
+如果把图中的项目资料换成书架，左边选择一本书，中间列出这本书的笔记，右边显示笔记所在的原文。
+查阅技术资料的时候，点一下笔记就能对照前后几段代码，不用在笔记列表和原文之间来回切换。
+这个想法可以用在墨米阅读里，本文的 Demo 只实现了单栏列表。
+
+## 九、如何运行示例
+
+在已有 Flutter 工程的 `pubspec.yaml` 中添加依赖。
+本文使用的是 [0.6.5](https://pub.dev/packages/harmony_ui/versions/0.6.5)，最低要求 Flutter 3.35、Dart 3.9.2。
+
+```yaml
+dependencies:
+  flutter:
+    sdk: flutter
+  harmony_ui: 0.6.5
+```
+
+如果只想看标题栏的交互，把上面提到的 ListView 和 OhosAppBar 放在一个页面即可。
+0.6.5 已经修复了这个问题。要对照旧版，可以在组件库的副本中换回第六节的旧版 `_ScrollEffectBar`。另外还有几点需要注意。
+
+1. 将 `OhosTheme` 放在 MaterialApp 外层，保证从书籍详情跳转到笔记页面以后，仍然可以获取到主题。
+2. 列表中多放几条数据，至少要能滚动。只有一两条笔记，页面一屏就显示完了，想重现这个问题还真不容易。
+3. 用 `Navigator.push` 打开笔记页面，才有上一个页面可供返回。
+
+另外，想直接看组件库里的完整示例，可以下载 [harmony_ui 源码](https://atomgit.com/oh-flutter/harmony_ui)，在仓库根目录下执行以下命令。
+
+```bash
+flutter pub get
+flutter test test/interaction_motion_test.dart
+cd example
+flutter pub get
+flutter run
+```
+
+进入组件画廊，打开「官方案例」，可以操作前面提到的探索和游戏两个页面。
+没有开发环境的也可以打开[在线组件画廊](https://harmonyui.shaohushuo.com/demo/)体验。
+
 ## 总结
 
 前面演示的时候，书名用的是《鸿蒙 Flutter 开发实战》。
@@ -550,12 +527,35 @@ flutter run
 
 书出版以后，销量还不错，感谢几位一起编写本书的老师，也感谢购买本书的小伙伴。
 
-以前写《鸿蒙 Flutter 实战》系列文章，介绍如何给一个已有的 Flutter 工程增加鸿蒙支持。
-今年连搭建开发环境这一篇也得补充一下了，除了 Mac、Windows，还可以在鸿蒙电脑上开发鸿蒙应用。
-再用自己开发的组件库，给自己参与编写的书做个读书笔记的例子，倒也蛮有意思。
+用自己写的组件，给自己参与编写的书做了个读书笔记的例子，倒也蛮有意思。
 
-至于开头那个问题，如果你用的还是有这个问题的老版本，可以先升级到 0.6.5。
-更新完了，记得把列表往上滑一下，再点返回。
+至于开头那个问题，使用老版本的小伙伴可以先升级到 0.6.5 试试。
+
+前面在输入框里写的那条笔记，倒是可以留着。
+
+**列表滑上去以后，再点一下返回键。**
+
+## 附录　在鸿蒙 PC 上进行 Flutter 开发
+
+读书笔记的截图里，第一条笔记提到了一个设备名 `ohos-local`。有的小伙伴可能会问，这个设备是哪儿来的？
+
+去年写[《鸿蒙 Flutter 实战》第一篇](https://blog.shaohushuo.com/2025/06/05/鸿蒙Flutter实战/01-搭建开发环境/)，搭建开发环境分 Mac、Windows 两种情况，Mac 后面还特意加了个“推荐”。今年买了台鸿蒙版的华为 MateBook，翻出自己写的教程，倒是先用不上了。
+
+今年，我在 [oh-flutter](https://atomgit.com/oh-flutter/flutter_flutter) 社区**率先将 Flutter 开发工具链适配到了鸿蒙 PC**，也做了 DevEco Code 的适配。写代码、编译、签名、安装、调试，都在这台 MateBook 上完成。
+
+当时执行 `hdc list targets`，结果是 `[Empty]`。电脑上没接手机，当然是空的。问题是，我要调试的恰好就是这台电脑。
+
+于是给 Flutter [增加了一台本机设备](https://atomgit.com/oh-flutter/flutter_flutter/commit/61d4e6302eed9576d3e29c11b1fc8f59f7134d13)，取名 `ohos-local`。配置好签名以后，执行以下命令即可。
+
+```bash
+flutter run -d ohos-local
+```
+
+![鸿蒙 PC 上使用 ohos-local 运行 Flutter 默认计数器](https://api.atomgit.com/api/v5/repos/zacksleo/images/raw/harmony-ui-flutter-2026/01-flutter-pc.png)
+
+*当时用来验证的 Flutter 默认计数器，在 MateBook 上编译，直接安装到这台 MateBook 上运行。*
+
+至于[如何在鸿蒙电脑上跑 Widget 测试](https://blog.shaohushuo.com/2026/11/18/ohos-pc-flutter-09/)，以及[修改了代码，热重载怎么没反应](https://blog.shaohushuo.com/2026/11/18/ohos-pc-flutter-10/)，之前分别写过文章。前前后后写了 11 篇，整理在[《在鸿蒙PC上进行Flutter开发》](https://blog.shaohushuo.com/tags/在鸿蒙PC上进行Flutter开发/)专栏里。
 
 ---
 
@@ -563,7 +563,6 @@ flutter run
 
 - [harmony_ui 源码](https://atomgit.com/oh-flutter/harmony_ui) · [pub.dev 0.6.5](https://pub.dev/packages/harmony_ui/versions/0.6.5) · [Issue #7](https://github.com/shaohushuo/harmony_ui/issues/7)
 - [Flutter 实现的沉浸光感示例](https://atomgit.com/oh-flutter/harmony_ui/blob/main/example/lib/official/immersive_sample.dart) · [鸿蒙 Flutter 开发专家 Skill](https://atomgit.com/zacksleo/flutter-ohos-expert-agent)
-- [在鸿蒙 PC 上搭建 Flutter 开发环境](https://blog.shaohushuo.com/2026/11/18/ohos-pc-flutter-01/) · [鸿蒙 PC 开发系列](https://blog.shaohushuo.com/tags/在鸿蒙PC上进行Flutter开发/)
 - [组件使用指南](https://atomgit.com/oh-flutter/harmony_ui/blob/main/doc/GUIDE.md) · [多设备体验馆](https://harmonyui.shaohushuo.com/lab.html)
 
 本文首发于 [CSDN「2026 鸿蒙创新实践实录」](https://blog.csdn.net/zackslee/article/details/173252683)。
