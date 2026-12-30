@@ -474,7 +474,7 @@ expect(pixel, 0x000000ff);
 
 ### 8.2 在鸿蒙电脑上，返回到哪儿去
 
-前面读书笔记的第一条，记的是 `ohos-local`。今年买了台鸿蒙版的华为 MateBook，我在 [oh-flutter](https://atomgit.com/oh-flutter/flutter_flutter) 社区**率先将 Flutter 开发工具链适配到了鸿蒙 PC**。
+今年买了台鸿蒙版的华为 MateBook。后来，我在 [oh-flutter](https://atomgit.com/oh-flutter/flutter_flutter) 社区**率先将 Flutter 开发工具链适配到了鸿蒙 PC**。
 
 这样一来，给 harmony_ui 适配鸿蒙 PC 就方便多了。在 MateBook 上改完代码，执行 [`flutter run -d ohos-local`](https://blog.shaohushuo.com/2026/11/18/ohos-pc-flutter-02/)，调试的正是眼前这台 MateBook。
 
